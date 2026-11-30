@@ -139,7 +139,7 @@ jobs:
   # Juju 4.1 reports peer departures after unit removal (juju/juju 490c1214e1);
   # 4.0 does not, which breaks control-plane unit removal.
   integration-tests-juju4:
-    uses: canonical/operator-workflows/.github/workflows/integration_test.yaml@011250c1cbc944fd99b1a16ebb995f55483a57b3 # main
+    uses: canonical/operator-workflows/.github/workflows/integration_test.yaml@0ad5fa95ddbd34f7fa6a70f552269a4090f35fa3 # main
     needs: [charmcraft-channel]
     permissions:
       contents: read
