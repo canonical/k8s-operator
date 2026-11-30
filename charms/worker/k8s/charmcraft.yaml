@@ -265,7 +265,7 @@ config:
       default: ""
       description: |
         Space separated list of flags and key=value pairs that will be passed as arguments to
-        datastore if managed-etcdis set as datastore.
+        datastore if managed-etcd is set as datastore.
 
         Notes:
           Options may only be set on charm deployment
