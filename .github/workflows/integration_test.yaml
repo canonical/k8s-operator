@@ -150,9 +150,10 @@ jobs:
       builder-runner-label: ubuntu-24.04
       charmcraft-channel: ${{ needs.charmcraft-channel.outputs.channel }}
       # Excluded on Juju 4: test_etcd and test_ceph (marked juju_major(3),
-      # and ceph-mon rely on hook tools removed in Juju 4), test_charmed_etcd (skipped
+      # and ceph-mon rely on hook tools removed in Juju 4), test_registry (marked
+      # juju_major(3), docker-registry relies on leader-get), test_charmed_etcd (skipped
       # until Charmed Etcd support is stable), test_dualstack and test_ipv6_only (skipped).
-      modules: '["test_k8s", "test_smoke", "test_cos", "test_openstack", "test_registry", "test_upgrade"]'
+      modules: '["test_k8s", "test_smoke", "test_cos", "test_openstack", "test_upgrade"]'
       juju-channel: 4.1/edge
       provider: lxd
       self-hosted-runner: true
