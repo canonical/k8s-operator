@@ -165,7 +165,19 @@ def cos_model(
         k8s_cloud.add_k8s(
             k8s_cluster, cloud_name, config, controller=controller, skip_storage=False
         )
-        cos.add_model(f"cos-{secrets.token_hex(3)}", cloud=cloud_name, controller=controller)
+        model_config = {}
+        # TODO: remove once Juju fixes the missing jujud-operator image for Juju 4 betas.
+        # Agents run as e.g. 4.1-beta3.1, but only a 4.1-beta3 image exists, so the
+        # COS apps get stuck at "installing agent". Drop the extra ".1" for the model.
+        version = k8s_cluster.status().model.version
+        if version.startswith("4.") and "-" in version and version.count(".") == 2:
+            model_config["agent-version"] = version.rsplit(".", 1)[0]
+        cos.add_model(
+            f"cos-{secrets.token_hex(3)}",
+            cloud=cloud_name,
+            controller=controller,
+            config=model_config or None,
+        )
         yield cos
     finally:
         # Destroy the model before removing the cloud it lives on.
