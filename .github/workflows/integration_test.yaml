@@ -135,7 +135,8 @@ jobs:
       # operator-workflows appends "noble" to the request labels by default. we need to change it to resolute
       self-hosted-runner-image: resolute
 
-  # Juju 3.6 LTS remains the primary target; this lane runs a subset of tests on Juju 4.
+  # Juju 3.6 LTS remains the primary target; PRs only run the smoke test on Juju 4.
+  # The full Juju 4 suite runs in nightly.yaml.
   # Juju 4.1 reports peer departures after unit removal (juju/juju 490c1214e1);
   # 4.0 does not, which breaks control-plane unit removal.
   integration-tests-juju4:
@@ -149,11 +150,7 @@ jobs:
       identifier: juju4-amd64
       builder-runner-label: ubuntu-24.04
       charmcraft-channel: ${{ needs.charmcraft-channel.outputs.channel }}
-      # Excluded on Juju 4: test_etcd and test_ceph (marked juju_major(3),
-      # and ceph-mon rely on hook tools removed in Juju 4), test_registry (marked
-      # juju_major(3), docker-registry relies on leader-get), test_charmed_etcd (skipped
-      # until Charmed Etcd support is stable), test_dualstack and test_ipv6_only (skipped).
-      modules: '["test_k8s", "test_smoke", "test_cos", "test_openstack", "test_upgrade"]'
+      modules: '["test_smoke"]'
       juju-channel: 4.1/edge
       provider: lxd
       self-hosted-runner: true

@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "charm-lib-interface-external-cloud-provider @ git+https://github.com/charmed-kubernetes/charm-lib-interface-external-cloud-provider@e9cadd749ff8e2a6c81fadb0268a8b10e26876be",
-    "charm-lib-node-base @ git+https://github.com/charmed-kubernetes/layer-kubernetes-node-base@f50d5ec20b3a1679a513aeb0e5bb837d906b57ef#subdirectory=ops",
+    "charm-lib-node-base @ git+https://github.com/charmed-kubernetes/layer-kubernetes-node-base@b0bc1a1725713ae74c464690f5a19498bf4c4f9b#subdirectory=ops",
     "charmlibs.snap",
     "charmlibs-interfaces-tls-certificates",
     "charms.contextual-status",

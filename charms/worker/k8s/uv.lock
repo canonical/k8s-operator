@@ -165,7 +165,7 @@ dependencies = [
 [[package]]
 name = "charm-lib-node-base"
 version = "0.0.0"
-source = { git = "https://github.com/charmed-kubernetes/layer-kubernetes-node-base?subdirectory=ops&rev=f50d5ec20b3a1679a513aeb0e5bb837d906b57ef#f50d5ec20b3a1679a513aeb0e5bb837d906b57ef" }
+source = { git = "https://github.com/charmed-kubernetes/layer-kubernetes-node-base?subdirectory=ops&rev=b0bc1a1725713ae74c464690f5a19498bf4c4f9b#b0bc1a1725713ae74c464690f5a19498bf4c4f9b" }
 dependencies = [
     { name = "ops" },
 ]
@@ -739,7 +739,7 @@ update = [
 [package.metadata]
 requires-dist = [
     { name = "charm-lib-interface-external-cloud-provider", git = "https://github.com/charmed-kubernetes/charm-lib-interface-external-cloud-provider?rev=e9cadd749ff8e2a6c81fadb0268a8b10e26876be" },
-    { name = "charm-lib-node-base", git = "https://github.com/charmed-kubernetes/layer-kubernetes-node-base?subdirectory=ops&rev=f50d5ec20b3a1679a513aeb0e5bb837d906b57ef" },
+    { name = "charm-lib-node-base", git = "https://github.com/charmed-kubernetes/layer-kubernetes-node-base?subdirectory=ops&rev=b0bc1a1725713ae74c464690f5a19498bf4c4f9b" },
     { name = "charmlibs-interfaces-tls-certificates" },
     { name = "charmlibs-snap" },
     { name = "charms-contextual-status" },
