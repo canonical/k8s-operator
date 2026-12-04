@@ -29,7 +29,6 @@ Similarly, the module allows for requesting authentication tokens and
 managing K8s components.
 """
 
-import enum
 import json
 import logging
 import socket
@@ -50,18 +49,6 @@ from pydantic import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-class ErrorCodes(enum.Enum):
-    """Enumerate the response codes from the k8s api.
-
-    Attributes:
-        STATUS_NODE_UNAVAILABLE: returned when the node isn't in the cluster
-        STATUS_NODE_IN_USE: returned when the node is in the cluster already
-    """
-
-    STATUS_NODE_UNAVAILABLE = 520
-    STATUS_NODE_IN_USE = 521
 
 
 class K8sdAPIManagerError(Exception):
