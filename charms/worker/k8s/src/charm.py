@@ -103,7 +103,13 @@ from pki import get_certificate_sans
 from pydantic import SecretStr
 from snap import management as snap_management
 from snap import version as snap_version
-from token_distributor import ClusterTokenType, TokenCollector, TokenDistributor, TokenStrategy
+from token_distributor import (
+    ClusterTokenType,
+    PendingRemoval,
+    TokenCollector,
+    TokenDistributor,
+    TokenStrategy,
+)
 from typing_extensions import Literal
 from upgrade import K8sDependenciesModel, K8sUpgrade
 
@@ -140,6 +146,10 @@ def _cluster_departing_unit(event: ops.EventBase) -> Union[Literal[False], ops.U
 
 class NodeRemovedError(Exception):
     """Raised to prevent reconciliation of dying node."""
+
+
+class NodeRemovalPendingError(ReconcilerError):
+    """Raised when departed nodes aren't confirmed removed from the cluster yet."""
 
 
 class K8sCharm(ops.CharmBase):
@@ -702,6 +712,8 @@ class K8sCharm(ops.CharmBase):
         Args:
             event (ops.Event): event triggering token revocation
 
+        Raises:
+            NodeRemovalPendingError: if any node's removal isn't complete
         """
         log.info("Garbage collect cluster tokens")
         to_remove = None
@@ -710,8 +722,9 @@ class K8sCharm(ops.CharmBase):
         elif unit := _cluster_departing_unit(event):
             to_remove = unit
 
+        pending: List[PendingRemoval] = []
         if peer := self.model.get_relation(CLUSTER_RELATION):
-            self.distributor.remove_units(
+            pending += self.distributor.remove_units(
                 relation=peer,
                 token_strategy=TokenStrategy.CLUSTER,
                 token_type=ClusterTokenType.CONTROL_PLANE,
@@ -719,12 +732,22 @@ class K8sCharm(ops.CharmBase):
             )
 
         for relation in self.model.relations[CLUSTER_WORKER_RELATION]:
-            self.distributor.remove_units(
+            pending += self.distributor.remove_units(
                 relation=relation,
                 token_strategy=TokenStrategy.CLUSTER,
                 token_type=ClusterTokenType.WORKER,
                 to_remove=to_remove,
             )
+
+        if not pending:
+            return
+        if blocked := sorted(p.node for p in pending if p.blocked):
+            status.add(ops.BlockedStatus(f"Failed to remove nodes: {', '.join(blocked)}"))
+        if waiting := sorted(p.node for p in pending if not p.blocked):
+            status.add(ops.WaitingStatus(f"Removing nodes: {', '.join(waiting)}"))
+        raise NodeRemovalPendingError(
+            f"Node removal incomplete: {', '.join(sorted(p.node for p in pending))}"
+        )
 
     def _create_cluster_tokens(self):
         """Create tokens for the units in the cluster and k8s-cluster relations."""
@@ -994,7 +1017,12 @@ class K8sCharm(ops.CharmBase):
             NodeRemovedError: at the end of every loop to prevent the unit from ever reconciling
         """
         if self.lead_control_plane:
-            self._revoke_cluster_tokens(event)
+            try:
+                self._revoke_cluster_tokens(event)
+            except NodeRemovalPendingError:
+                # This unit's k8sd is being reset, so it can't confirm its own removal.
+                # The removal stays tracked in the app databag for the next leader.
+                log.warning("Leaving incomplete node removals to the next leader")
         if self.is_control_plane or self._stored.cleanup_complete is False:
             self.update_status.run()
             if self._last_gasp():
@@ -1014,7 +1042,11 @@ class K8sCharm(ops.CharmBase):
 
         Args:
             event: ops.EventBase - event that triggered the reconciliation
+
+        Raises:
+            NodeRemovalPendingError: after reconciling, if any node's removal isn't complete
         """
+        removal_pending: Optional[NodeRemovalPendingError] = None
         log.info("Reconcile event=%s", event)
         if self._evaluate_removal(event):
             self._death_handler(event)
@@ -1037,7 +1069,11 @@ class K8sCharm(ops.CharmBase):
             self._create_cluster_tokens()
             self._create_cos_tokens()
             self._apply_cos_requirements()
-            self._revoke_cluster_tokens(event)
+            try:
+                self._revoke_cluster_tokens(event)
+            except NodeRemovalPendingError as e:
+                # Finish reconciling; re-raised below so the reconciler retries the removal
+                removal_pending = e
             self._announce_kubernetes_version()
         self._join_cluster(event)
         self._config_containerd_registries()
@@ -1049,6 +1085,8 @@ class K8sCharm(ops.CharmBase):
             self._copy_internal_kubeconfig()
             self._expose_ports()
             self._ensure_cert_sans()
+        if removal_pending:
+            raise removal_pending
 
     def _evaluate_removal(self, event: ops.EventBase) -> bool:
         """Determine if my unit is being removed.
