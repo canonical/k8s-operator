@@ -48,6 +48,7 @@ jobs:
       group: publish-charm-${{ github.ref }}-${{ matrix.charm.tagPrefix }}-${{ matrix.arch }}
       cancel-in-progress: false
     strategy:
+      fail-fast: false
       matrix:
         charm:
         - { path: ./charms/worker/k8s/, tagPrefix: k8s }
