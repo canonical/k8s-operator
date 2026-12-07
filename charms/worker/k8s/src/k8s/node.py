@@ -40,14 +40,12 @@ def present(kubeconfig: Path, node: str) -> Presence:
     Returns:
         Presence: Available, Unavailable, or Unknown
     """
-    cmd = ["get", "nodes", node, "-o=jsonpath={.metadata.name}"]
+    # kubectl reports NotFound on stderr, which CalledProcessError.output doesn't carry,
+    # so ask for an empty answer instead of an error when the node doesn't exist.
+    cmd = ["get", "nodes", node, "--ignore-not-found", "-o=jsonpath={.metadata.name}"]
     try:
         name = kubectl(*cmd, kubeconfig=kubeconfig)
-    except subprocess.CalledProcessError as e:
-        if e.returncode == 1 and "not found" in e.output:
-            return Presence.UNAVAILABLE
-        return Presence.UNRESPONSIVE
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired):
         return Presence.UNRESPONSIVE
     return Presence.UNAVAILABLE if name != node else Presence.AVAILABLE
 

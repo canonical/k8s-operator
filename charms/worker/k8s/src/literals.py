@@ -124,6 +124,11 @@ CLUSTER_JOINED = "joined"
 CLUSTER_NODE_NAME = "node-name"
 CLUSTER_SECRET_ID = "{0}-secret-id"  # nosec
 CLUSTER_TOKEN_FAILURE = "token-failure"  # nosec
+CLUSTER_NODE_REMOVAL = "{0}-node-removal"
+# k8sd keeps the Kubernetes node object on removal when this cluster annotation is set
+ANNOTATION_SKIP_CLEANUP_KUBERNETES_NODE = (
+    "k8sd/v1alpha/lifecycle/skip-cleanup-kubernetes-node-on-remove"
+)
 
 # Certificates
 APISERVER_CN_FORMATTER_CONFIG_KEY = "external-certs-apiserver-common-name-format"

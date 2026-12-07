@@ -6,22 +6,26 @@
 import contextlib
 import logging
 import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from enum import Enum, auto
-from typing import Dict, Generator, Optional, Union
+from typing import Dict, Generator, List, Optional, Union
 
 import charms.contextual_status as status
+import k8s.node
 import ops
 from charms.contextual_status import ReconcilerError
 from k8sd_api_manager import (
-    ErrorCodes,
     InvalidResponseError,
     K8sdAPIManager,
     K8sdConnectionError,
 )
 from literals import (
+    ANNOTATION_SKIP_CLEANUP_KUBERNETES_NODE,
     CLUSTER_CLUSTER_NAME,
     CLUSTER_JOINED,
     CLUSTER_NODE_NAME,
+    CLUSTER_NODE_REMOVAL,
     CLUSTER_SECRET_ID,
     CLUSTER_TOKEN_FAILURE,
 )
@@ -38,6 +42,42 @@ from pydantic import (
 log = logging.getLogger(__name__)
 
 UNIT_RE = re.compile(r"^k8s(-worker)?/\d+$")
+# How long a node removal may stay unconfirmed before the charm reports Blocked
+REMOVAL_BLOCKED_AFTER = timedelta(minutes=10)
+
+
+def _utcnow() -> datetime:
+    """Return the current time, timezone aware."""
+    return datetime.now(timezone.utc)
+
+
+class NodeRemoval(BaseModel):
+    """Progress of a node removal, kept in the app databag until removal completes.
+
+    Attributes:
+        since (datetime): When the first removal attempt was made.
+        attempts (int): How many removal attempts went unconfirmed.
+        confirmed (bool): The node was confirmed gone; one forced removal still
+            follows, because k8sd reports a forced removal as successful even when
+            it left a datastore member behind.
+    """
+
+    since: datetime
+    attempts: int = 0
+    confirmed: bool = False
+
+
+@dataclass(frozen=True)
+class PendingRemoval:
+    """A node whose removal from the cluster isn't complete.
+
+    Attributes:
+        node (str): The node name.
+        blocked (bool): The removal stayed unconfirmed past REMOVAL_BLOCKED_AFTER.
+    """
+
+    node: str
+    blocked: bool
 
 
 class TokenFailure(BaseModel):
@@ -163,11 +203,14 @@ class TokenManager:
         allocator_needs_tokens: Whether the allocating node needs a token to join
         strategy: The token strategy for token creation.
         revoke_on_join: Whether to revoke a token after node joins.
+        confirms_removal: Whether an accepted remove request must be confirmed
+            against cluster membership before the node is forgotten.
     """
 
     allocator_needs_tokens: bool
     strategy: TokenStrategy
     revoke_on_join: bool
+    confirms_removal: bool
 
     def __init__(self, api_manager: K8sdAPIManager):
         """Initialize a ClusterTokenManager instance.
@@ -181,8 +224,8 @@ class TokenManager:
         """Create a cluster token."""
         raise NotImplementedError
 
-    def remove(self, name: str, secret: Optional[ops.Secret], ignore_errors: bool):
-        """Remove a cluster token."""
+    def remove(self, name: str, secret: Optional[ops.Secret], force: bool) -> bool:
+        """Request removal of a token, returning whether k8sd accepted the request."""
         raise NotImplementedError
 
     def grant(
@@ -272,6 +315,7 @@ class ClusterTokenManager(TokenManager):
 
     allocator_needs_tokens: bool = False
     revoke_on_join = True
+    confirms_removal = True
     strategy: TokenStrategy = TokenStrategy.CLUSTER
 
     def create(self, name: str, token_type: ClusterTokenType) -> SecretStr:
@@ -287,28 +331,26 @@ class ClusterTokenManager(TokenManager):
         worker = token_type == ClusterTokenType.WORKER
         return self.api_manager.create_join_token(name, worker=worker)
 
-    def remove(self, name: str, secret: Optional[ops.Secret], ignore_errors: bool):
-        """Remove a cluster token.
+    def remove(self, name: str, secret: Optional[ops.Secret], force: bool) -> bool:
+        """Request k8sd to remove a node from the cluster.
+
+        An accepted request doesn't prove removal: a forced removal reports
+        success even when parts of the cleanup failed.
 
         Args:
             name (str):                     The name of the node.
-            secret (Optional[ops.Secret]):  The secret to remove
-            ignore_errors (bool):           Whether or not errors can be ignored
+            secret (Optional[ops.Secret]):  The secret holding the node's join token
+            force (bool):                   Remove on a best-effort basis
 
-        Raises:
-            K8sdConnectionError: reraises cluster token remove failures
+        Returns:
+            bool: True if k8sd accepted the request
         """
         try:
-            self.api_manager.remove_node(name, force=ignore_errors)
+            self.api_manager.remove_node(name, force=force)
         except (K8sdConnectionError, InvalidResponseError) as e:
-            if ignore_errors or getattr(e, "code") == ErrorCodes.STATUS_NODE_UNAVAILABLE:
-                # Let's just ignore some of these expected errors:
-                # "Remote end closed connection without response"
-                # "Failed to check if node is control-plane"
-                # Removing a node that doesn't exist
-                log.warning("Remove_Node %s: but with an expected error: %s", name, e)
-            else:
-                raise
+            log.warning("Remove_Node %s (force=%s) failed: %s", name, force, e)
+            return False
+        return True
 
 
 class CosTokenManager(TokenManager):
@@ -316,6 +358,7 @@ class CosTokenManager(TokenManager):
 
     allocator_needs_tokens: bool = True
     revoke_on_join = False
+    confirms_removal = False
     strategy: TokenStrategy = TokenStrategy.COS
 
     def create(self, name: str, token_type: ClusterTokenType) -> SecretStr:
@@ -333,32 +376,27 @@ class CosTokenManager(TokenManager):
             username=f"system:cos:{name}", groups=["system:cos"]
         )
 
-    def remove(self, name: str, secret: Optional[ops.Secret], ignore_errors: bool):
-        """Remove a COS token intentionally left unimplemented.
+    def remove(self, name: str, secret: Optional[ops.Secret], force: bool) -> bool:
+        """Revoke a COS auth token.
 
         Args:
             name (str):                   The name of the node.
             secret (Optional[ops.Secret]): The secret to revoke
-            ignore_errors (bool):          Whether or not errors can be ignored
+            force (bool):                 Unused; revocation has no best-effort mode
 
-        Raises:
-            K8sdConnectionError: reraises cluster token revoke failures
+        Returns:
+            bool: True if the token is revoked or there was none
         """
         # pylint: disable=unused-argument
         if not secret:
-            return
+            return True
         content = TokenContent.load_from_secret(secret)
         try:
             self.api_manager.revoke_auth_token(content.token.get_secret_value())
         except (K8sdConnectionError, InvalidResponseError) as e:
-            if ignore_errors or getattr(e, "code") == ErrorCodes.STATUS_NODE_UNAVAILABLE:
-                # Let's just ignore some of these expected errors:
-                # "Remote end closed connection without response"
-                # "Failed to check if node is control-plane"
-                # Removing a node that doesn't exist
-                log.warning("Revoke_Auth_Token %s: but with an expected error: %s", name, e)
-            else:
-                raise
+            log.warning("Revoke_Auth_Token %s failed: %s", name, e)
+            return False
+        return True
 
 
 class TokenCollector:
@@ -485,6 +523,7 @@ class TokenDistributor:
         """
         self.charm = charm
         self.node_name = node_name
+        self.api_manager = api_manager
         self.token_strategies: Dict[TokenStrategy, TokenManager] = {
             TokenStrategy.CLUSTER: ClusterTokenManager(api_manager),
             TokenStrategy.COS: CosTokenManager(api_manager),
@@ -665,8 +704,11 @@ class TokenDistributor:
         token_strategy: TokenStrategy,
         token_type: ClusterTokenType,
         to_remove: Optional[ops.Unit] = None,
-    ):
-        """Revoke tokens from units in a relation.
+    ) -> List[PendingRemoval]:
+        """Remove units' nodes from the cluster and revoke their tokens.
+
+        A unit stays in the app databag until its node is confirmed gone,
+        so every reconcile retries the removal.
 
         Args:
             relation (ops.Relation): The relation object.
@@ -674,6 +716,12 @@ class TokenDistributor:
             token_type (ClusterTokenType, optional): The type of cluster token.
                 Defaults to ClusterTokenType.NONE.
             to_remove (ops.Unit, optional): unit to ensure its token is revoked
+
+        Returns:
+            List[PendingRemoval]: nodes whose removal isn't complete yet
+
+        Raises:
+            ReconcilerError: If token_strategy is invalid.
         """
         # any unit currently in the relation
         all_units = relation.units
@@ -690,7 +738,7 @@ class TokenDistributor:
         remaining = joined - remove
 
         if not remove:
-            return
+            return []
 
         log.info(
             "%s Token report for %s \n\tjoined=%s\n\tremoving=%s\n\tremaining=%s",
@@ -710,26 +758,153 @@ class TokenDistributor:
         if not tokenizer:
             raise ReconcilerError(f"Invalid token_strategy: {token_strategy}")
 
+        pending: List[PendingRemoval] = []
         for unit in remove:
-            if node_state := app_databag.get(unit):
-                state, node = node_state.split("-", 1)
-                log.info(
-                    "Revoking %s, token for %s unit=%s:%s %s node=%s",
-                    token_strategy.name.title(),
-                    token_type.name.title(),
-                    relation.name,
-                    unit.name,
-                    state,
-                    node,
-                )
-                ignore_errors = self.node_name == node  # removing myself
-                ignore_errors |= state == "pending"  # on pending tokens
-                # if cluster doesn't match
-                ignore_errors |= self.charm.get_cluster_name() != joined_cluster(relation, unit)
-                secret = tokenizer.get_juju_secret(relation, self.charm, unit)
-                tokenizer.remove(node, secret, ignore_errors)
-                self.drop_node(relation, unit)
-                tokenizer.revoke(relation, self.charm, unit)
+            if not (node_state := app_databag.get(unit)):
+                continue
+            state, node = node_state.split("-", 1)
+            log.info(
+                "Revoking %s, token for %s unit=%s:%s %s node=%s",
+                token_strategy.name.title(),
+                token_type.name.title(),
+                relation.name,
+                unit.name,
+                state,
+                node,
+            )
+            force = self.node_name == node  # removing myself
+            force |= state == "pending"  # on pending tokens
+            # if cluster doesn't match
+            force |= self.charm.get_cluster_name() != joined_cluster(relation, unit)
+            if waiting := self._remove_node(relation, unit, node, force, tokenizer, token_type):
+                pending.append(waiting)
+        return pending
+
+    def _remove_node(
+        self,
+        relation: ops.Relation,
+        unit: ops.Unit,
+        node: str,
+        force: bool,
+        tokenizer: TokenManager,
+        token_type: ClusterTokenType,
+    ) -> Optional[PendingRemoval]:
+        """Advance one unit's node removal by one step.
+
+        Control-plane nodes confirmed gone get one more forced removal on the next
+        reconcile before they're forgotten: k8sd reports a forced removal as
+        successful even when it left a datastore member behind.
+
+        Args:
+            relation (ops.Relation): Which relation (cluster or k8s-cluster)
+            unit (ops.Unit):         The unit being removed
+            node (str):              The unit's node name
+            force (bool):            Remove on a best-effort basis
+            tokenizer (TokenManager): The token manager for the strategy
+            token_type (ClusterTokenType): The type of cluster token
+
+        Returns:
+            PendingRemoval if the removal isn't complete, otherwise None
+        """
+        app_data = relation.data[self.charm.app]
+        removal_key = CLUSTER_NODE_REMOVAL.format(unit.name)
+        if raw := app_data.get(removal_key):
+            removal = NodeRemoval.model_validate_json(raw)
+        else:
+            removal = NodeRemoval(since=_utcnow())
+
+        secret = tokenizer.get_juju_secret(relation, self.charm, unit)
+        accepted = tokenizer.remove(node, secret, force or removal.confirmed)
+        if tokenizer.confirms_removal:
+            gone = self._node_gone(node, token_type, accepted)
+            needs_sweep = token_type == ClusterTokenType.CONTROL_PLANE
+        else:
+            gone, needs_sweep = accepted, False
+
+        swept = removal.confirmed and accepted
+        if gone and (swept or not needs_sweep):
+            self.drop_node(relation, unit)
+            tokenizer.revoke(relation, self.charm, unit)
+            app_data.pop(removal_key, None)
+            return None
+
+        stalled = not gone or removal.confirmed  # unconfirmed, or the sweep wasn't accepted
+        if stalled:
+            removal.attempts += 1
+        else:
+            log.info("Node %s confirmed removed; forcing removal once more", node)
+        removal.confirmed = gone
+        app_data[removal_key] = removal.model_dump_json()
+
+        blocked = stalled and _utcnow() - removal.since >= REMOVAL_BLOCKED_AFTER
+        if blocked:
+            log.error(
+                "Node %s not removed after %d attempts since %s",
+                node,
+                removal.attempts,
+                removal.since.isoformat(),
+            )
+        return PendingRemoval(node=node, blocked=blocked)
+
+    def _node_gone(self, node: str, token_type: ClusterTokenType, accepted: bool) -> bool:
+        """Confirm a node is gone from k8sd membership and from Kubernetes.
+
+        Workers aren't k8sd cluster members, so only their Kubernetes node is checked.
+
+        Args:
+            node (str): The node name
+            token_type (ClusterTokenType): The type of cluster token
+            accepted (bool): Whether k8sd accepted the latest remove request
+
+        Returns:
+            bool: True only when the node is confirmed gone
+        """
+        if token_type == ClusterTokenType.CONTROL_PLANE and not self._absent_from_members(node):
+            return False
+        presence = k8s.node.present(self.charm.kubeconfig, node)
+        if presence == k8s.node.Presence.UNAVAILABLE:
+            return True
+        if presence == k8s.node.Presence.UNRESPONSIVE:
+            log.warning("Cannot confirm removal of %s: Kubernetes API unresponsive", node)
+            return False
+        # k8sd only leaves the Kubernetes node in place when told to by annotation
+        if not self._skips_node_cleanup():
+            return False
+        return token_type == ClusterTokenType.CONTROL_PLANE or accepted
+
+    def _absent_from_members(self, node: str) -> bool:
+        """Confirm a node is not a k8sd cluster member.
+
+        Args:
+            node (str): The node name
+
+        Returns:
+            bool: True only when k8sd lists the members and the node isn't among them
+        """
+        try:
+            cluster = self.api_manager.get_cluster_status()
+        except (K8sdConnectionError, InvalidResponseError) as e:
+            log.warning("Cannot confirm removal of %s: %s", node, e)
+            return False
+        members = cluster.metadata.status.members if cluster.metadata else None
+        if members is None:
+            log.warning("Cannot confirm removal of %s: k8sd reported no members", node)
+            return False
+        return all(member.name != node for member in members)
+
+    def _skips_node_cleanup(self) -> bool:
+        """Whether k8sd is configured to keep Kubernetes nodes on removal.
+
+        Returns:
+            bool: True if the skip-cleanup cluster annotation is set
+        """
+        try:
+            config = self.api_manager.get_cluster_config()
+        except (K8sdConnectionError, InvalidResponseError) as e:
+            log.warning("Cannot read cluster annotations: %s", e)
+            return False
+        annotations = config.metadata.status.annotations or {}
+        return ANNOTATION_SKIP_CLEANUP_KUBERNETES_NODE in annotations
 
 
 def joined_cluster(relation: ops.Relation, unit: ops.Unit) -> Optional[str]:

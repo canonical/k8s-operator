@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 from unittest import mock
 
+import charm
 import containerd
 import k8s.node
 import ops
@@ -24,6 +25,9 @@ from k8sd_api_manager import (
 )
 from literals import BOOTSTRAP_CERTIFICATES, DEFAULT_CERTIFICATE_PROVIDER
 from mocks import MockELBRequest, MockELBResponse, MockEvent  # pylint: disable=import-error
+from token_distributor import PendingRemoval
+
+REVOKE_CLUSTER_TOKENS = charm.K8sCharm._revoke_cluster_tokens
 
 
 @contextlib.contextmanager
@@ -120,6 +124,50 @@ def test_set_leader(harness):
     assert harness.charm.reconciler.stored.reconciled
     called = {name: h for name, h in handlers.items() if h.called}
     assert len(called) == len(handlers)
+
+
+@pytest.mark.parametrize(
+    "blocked, expected",
+    [
+        (False, ops.WaitingStatus("Removing nodes: node-1")),
+        (True, ops.BlockedStatus("Failed to remove nodes: node-1")),
+    ],
+)
+@mock.patch("containerd.hostsd_path", mock.Mock(return_value=Path("/path/to/hostsd")))
+def test_incomplete_node_removal_reported_after_reconciling(harness, blocked, expected):
+    """An incomplete node removal doesn't cut the reconcile short, and keeps it retrying.
+
+    Args:
+        harness: the harness under test
+        blocked: whether the removal stalled past its window
+        expected: the resulting unit status
+    """
+    if harness.charm.is_worker:
+        pytest.skip("Only the lead control plane removes nodes")
+    harness.charm.reconciler.stored.reconciled = False
+    harness.charm.upgrade = mock.MagicMock()
+    harness.charm._ensure_cert_sans = mock.MagicMock()
+    harness.disable_hooks()
+    harness.add_relation(
+        "cluster",
+        harness.charm.app.name,
+        app_data={BOOTSTRAP_CERTIFICATES.name: DEFAULT_CERTIFICATE_PROVIDER},
+    )
+    harness.charm.bootstrap.immutable = harness.charm.bootstrap.load_immutable()
+    harness.add_network("11.12.13.14", endpoint="cluster")
+    harness.charm.distributor.remove_units = mock.MagicMock(
+        return_value=[PendingRemoval("node-1", blocked)]
+    )
+    harness.enable_hooks()
+    with mock_reconciler_handlers(harness) as handlers:
+        handlers["_evaluate_removal"].return_value = False
+        handlers["_revoke_cluster_tokens"].side_effect = lambda event: REVOKE_CLUSTER_TOKENS(
+            harness.charm, event
+        )
+        harness.set_leader(True)
+    assert harness.model.unit.status == expected
+    assert not harness.charm.reconciler.stored.reconciled
+    assert all(h.called for h in handlers.values())
 
 
 def test_configure_datastore_bootstrap_config_auto(harness):
