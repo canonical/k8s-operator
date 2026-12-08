@@ -628,3 +628,18 @@ def test_cleanup_retries_after_snap_removal_failure(removing_worker, error):
 
     harness.charm.on.stop.emit()
     assert harness.charm._stored.cleanup_complete
+
+
+def test_join_with_token_no_node_ips(harness):
+    """Test that joining waits instead of crashing when no node IPs are found.
+
+    Args:
+        harness (ops.testing.Harness): The test harness
+    """
+    with (
+        mock.patch.object(harness.charm, "_get_node_ips", return_value=[]),
+        mock.patch.object(harness.charm, "api_manager") as api_manager,
+        pytest.raises(ReconcilerError, match="No node IPs found"),
+    ):
+        harness.charm._join_with_token("token", "cluster")
+    api_manager.join_cluster.assert_not_called()

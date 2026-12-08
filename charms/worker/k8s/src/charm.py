@@ -977,7 +977,9 @@ class K8sCharm(ops.CharmBase):
             token (str): The token to use for joining the cluster.
             cluster_name (str): The name of the cluster to join.
         """
-        node_ips = self._get_node_ips()
+        if not (node_ips := self._get_node_ips()):
+            log.info("Cannot join cluster yet, no node IPs found")
+            raise ReconcilerError("No node IPs found")
         node_name = self.get_node_name()
         cluster_addr = f"{node_ips[0]}:{K8SD_PORT}"
         log.info("Joining %s(%s) to %s...", self.unit, node_name, cluster_name)

@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "charm-lib-interface-external-cloud-provider @ git+https://github.com/charmed-kubernetes/charm-lib-interface-external-cloud-provider@e9cadd749ff8e2a6c81fadb0268a8b10e26876be",
-    "charm-lib-node-base @ git+https://github.com/charmed-kubernetes/layer-kubernetes-node-base@3d7b34bd10aa5ef8dfca4f671a6e4757ec6c153a#subdirectory=ops",
+    "charm-lib-node-base @ git+https://github.com/charmed-kubernetes/layer-kubernetes-node-base@b0bc1a1725713ae74c464690f5a19498bf4c4f9b#subdirectory=ops",
     "charmlibs.snap",
     "charmlibs-interfaces-tls-certificates",
     "charms.contextual-status",
@@ -153,8 +153,9 @@ ignored-classes = "ProfileManager,InstanceManager,NetworkManager,FieldInfo"
 minversion = "6.0"
 markers = [
     "architecture(*args): mark tests to run only on specific architectures.",
-    "bundle(file='', series='', apps_local=[], apps_channel={}, apps_resources={}): specify a YAML bundle file for a test.",
+    "bundle(file='', base='', apps_local=[], apps_channel={}, apps_resources={}): specify a YAML bundle file for a test.",
     "clouds(*args): mark tests to run only on specific clouds.",
+    "juju_major(*args): mark tests to run only on specific Juju major versions.",
     "cos: mark COS integration tests."
 ]
 
