@@ -34,6 +34,9 @@ jobs:
     strategy:
       matrix:
         branch: ${{ fromJSON(needs.stable-branches.outputs.branches) }}
+    concurrency:
+      group: auto-update-snap-revision-${{ github.event_name }}-${{ github.ref }}-${{ matrix.branch }}
+      cancel-in-progress: false
     steps:
     - name: Prepare Track
       run: |-
@@ -158,16 +161,15 @@ jobs:
       run: |-
         set -euo pipefail
         OLD_PRS=$(
-          gh pr list \
-            --repo "${GITHUB_REPOSITORY}" \
-            --base "${BASE_BRANCH}" \
-            --state open \
-            --limit 100 \
-            --json number,headRefName,isCrossRepository |
-            jq -r \
+          gh api --paginate \
+            -X GET "repos/${GITHUB_REPOSITORY}/pulls" \
+            -f state=open \
+            -f base="${BASE_BRANCH}" \
+            -F per_page=100 |
+            jq -s -r \
               --arg prefix "revision-update-job/${TRACK}/" \
               --arg new_pr "${NEW_PR_NUMBER}" \
-              '($new_pr | tonumber) as $new | .[] | select(.number != $new and (.isCrossRepository | not) and (.headRefName | startswith($prefix))) | .number'
+              '($new_pr | tonumber) as $new | [.[][] | select(.number != $new and .head.repo != null and .head.repo.id == .base.repo.id and (.head.ref | startswith($prefix))) | .number] | unique[]'
         )
         while IFS= read -r pr; do
           [[ -n "${pr}" ]] || continue
