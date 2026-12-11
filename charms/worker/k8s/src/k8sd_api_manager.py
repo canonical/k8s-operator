@@ -1328,8 +1328,8 @@ class K8sdAPIManager:
             expiration_seconds = int((twenty_years_later - now).total_seconds())
 
         run_endpoint = "/1.0/k8sd/refresh-certs/run"
-        run_req = RefreshCertificatesRunRequest(  # type: ignore
-            seed=plan_resp.metadata.seed,
+        run_req = RefreshCertificatesRunRequest(
+            seed=plan_resp.metadata.seed,  # ty: ignore[invalid-argument-type]
             expiration_seconds=expiration_seconds,
             extra_sans=extra_sans,
         )

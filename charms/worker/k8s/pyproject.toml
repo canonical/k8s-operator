@@ -38,13 +38,10 @@ unit = [
     "pytest-sugar"
 ]
 docs = ["vale"]
-static = ["bandit"]
 update = ["pyyaml"]
 lint = [
-    "mypy",
     "ruff",
-    "pydantic[mypy]",
-    "types-PyYAML"
+    "ty",
 ]
 integration = [
     "jubilant>=1.8,<2",
@@ -60,12 +57,6 @@ integration = [
 ]
 conformance = ["yq"]
 
-[tool.bandit]
-exclude_dirs = ["charms/worker/k8s/lib"]
-skips = ["B404","B603"]
-[tool.bandit.assert_used]
-skips = ["*/*test.py", "*/test_*.py", "*tests/*.py"]
-
 # Testing tools configuration
 [tool.coverage.run]
 branch = true
@@ -77,34 +68,14 @@ show_missing = true
 output = "coverage.xml"
 
 
-[tool.isort]
-line_length = 99
-profile = "black"
-
-# Linting tools configuration
-[tool.flake8]
-max-line-length = 99
-max-doc-length = 99
-max-complexity = 10
-exclude = [".git", "__pycache__", ".tox", "build", "dist", "*.egg_info", "venv"]
-select = ["E", "W", "F", "C", "N", "R", "D", "H"]
-# Ignore W503, E501 because using black creates errors with this
-# Ignore D107 Missing docstring in __init__
-# Ignore N805 first argument should be named self. Pydantic validators do not comply.
-ignore = ["W503", "E501", "D107", "N805"]
-
-# D100, D101, D102, D103: Ignore missing docstrings in tests
-per-file-ignores = ["tests/*:D100,D101,D102,D103,D104,D205,D212,D415"]
-docstring-convention = "google"
-
 # Linting tools configuration
 [tool.ruff]
 line-length = 99
-exclude = ["charms/worker/k8s/lib/"]
+exclude = ["lib/", "charms/worker/k8s/lib/"]
 extend-exclude = ["__pycache__", "*.egg_info"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "C", "N", "D", "I001"]
+select = ["E", "W", "F", "C", "N", "D", "I001", "S"]
 ignore = [
     "D203",
     "D204",
@@ -119,38 +90,19 @@ ignore = [
     "D413",
     "D107",
     "N805",
-#    "E503",
+    "S404",
+    "S603",
 ]
-per-file-ignores = {"tests/*" = ["D100","D101","D102","D103","D104"]}
+per-file-ignores = {"tests/*" = ["D100", "D101", "D102", "D103", "D104", "S101", "S105", "S106", "S310", "S311", "S607"]}
 
-[tool.pylint]
-# Ignore too-few-public-methods due to pydantic models
-# Ignore no-self-argument due to pydantic validators
-disable = "wrong-import-order,redefined-outer-name,too-many-instance-attributes,too-few-public-methods,no-self-argument,fixme,protected-access"
-# Ignore Pydantic check: https://github.com/pydantic/pydantic/issues/1961
-extension-pkg-whitelist = "pydantic" # wokeignore:rule=whitelist
-# Modules can be bigger than 1000 lines
-max-module-lines = 1500
+[tool.ruff.lint.isort]
+known-first-party = []
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
-
-[tool.codespell]
-skip = "build,lib,venv,icon.svg,.tox,.git,.mypy_cache,.ruff_cache,.coverage"
-
-[tool.mypy]
-exclude = "^charms/worker/k8s/lib/"
-ignore_missing_imports = true
-explicit_package_bases = true
-namespace_packages = true
-plugins = "pydantic.mypy"
-
-[tool.pylint.typecheck]
-# Ignore typechecking on pylxd manager classes
-ignored-classes = "ProfileManager,InstanceManager,NetworkManager,FieldInfo"
-
 [tool.pytest.ini_options]
 minversion = "6.0"
+pythonpath = ["charms/worker/k8s/src", "charms/worker/k8s/lib"]
 markers = [
     "architecture(*args): mark tests to run only on specific architectures.",
     "bundle(file='', series='', apps_local=[], apps_channel={}, apps_resources={}): specify a YAML bundle file for a test.",
@@ -158,5 +110,11 @@ markers = [
     "cos: mark COS integration tests."
 ]
 
-[tool.pyright]
-extraPaths = ["src", "lib"]
+[tool.ty.environment]
+extra-paths = ["charms/worker/k8s/src", "charms/worker/k8s/lib"]
+
+[tool.ty.src]
+exclude = ["charms/worker/k8s/lib"]
+
+[tool.ty.terminal]
+error-on-warning = false

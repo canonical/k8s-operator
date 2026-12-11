@@ -122,8 +122,8 @@ CLUSTER_CERTIFICATES_DOMAIN_NAME_KEY = "certs-domain-name"
 CLUSTER_CLUSTER_NAME = "cluster-name"
 CLUSTER_JOINED = "joined"
 CLUSTER_NODE_NAME = "node-name"
-CLUSTER_SECRET_ID = "{0}-secret-id"  # nosec
-CLUSTER_TOKEN_FAILURE = "token-failure"  # nosec
+CLUSTER_SECRET_ID = "{0}-secret-id"  # noqa: S105
+CLUSTER_TOKEN_FAILURE = "token-failure"  # noqa: S105
 CLUSTER_NODE_REMOVAL = "{0}-node-removal"
 # k8sd keeps the Kubernetes node object on removal when this cluster annotation is set
 ANNOTATION_SKIP_CLEANUP_KUBERNETES_NODE = (

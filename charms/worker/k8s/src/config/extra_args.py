@@ -110,4 +110,6 @@ def taint_worker(dest: NodeJoinConfig, taints: List[str]):
         taints (List[str]):
             The list of taints to apply.
     """
+    if dest.extra_node_kubelet_args is None:
+        dest.extra_node_kubelet_args = {}
     dest.extra_node_kubelet_args["--register-with-taints"] = ",".join(taints)

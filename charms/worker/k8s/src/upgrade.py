@@ -63,7 +63,7 @@ class K8sUpgrade(DataUpgrade):
             kwargs: Additional keyword arguments.
         """
         super().__init__(charm, **kwargs)
-        self.charm = charm
+        self.charm: K8sCharmProtocol = charm
         self.cluster_inspector = cluster_inspector
         self._upgrade_granted = False
         self._upgrade_complete = False

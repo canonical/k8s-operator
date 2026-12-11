@@ -78,7 +78,7 @@ def fetch_yaml(source_url: str):
         Parsed yaml dashboard content
     """
     try:
-        with urlopen(source_url) as response:  # nosec
+        with urlopen(source_url) as response:  # noqa: S310
             return yaml.safe_load(response.read())
     except URLError as e:
         logging.error("Error fetching dashboard data: %s", e)
