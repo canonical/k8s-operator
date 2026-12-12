@@ -17,6 +17,9 @@ jobs:
       run: echo "channel=$(cat .charmcraft-channel)" >> $GITHUB_OUTPUT
   auto-update-libs:
     needs: [charmcraft-channel]
+    permissions:
+      contents: write
+      pull-requests: write
     uses: canonical/operator-workflows/.github/workflows/auto_update_charm_libs.yaml@0ad5fa95ddbd34f7fa6a70f552269a4090f35fa3 # main
     secrets: inherit
     with:
