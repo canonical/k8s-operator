@@ -34,6 +34,9 @@ jobs:
     strategy:
       matrix:
         branch: ${{ fromJSON(needs.stable-branches.outputs.branches) }}
+    concurrency:
+      group: auto-update-snap-revision-${{ github.event_name }}-${{ github.ref }}-${{ matrix.branch }}
+      cancel-in-progress: false
     steps:
     - name: Prepare Track
       run: |-
@@ -122,6 +125,7 @@ jobs:
         STEPS_UPDATE_AMD64_REVISION_OUTPUTS_COMMIT_SHA: ${{ steps.update-amd64-revision.outputs.commit_sha }}
 
     - name: Create pull request
+      id: create-pull-request
       uses: peter-evans/create-pull-request@c0f553fe549906ede9cf27b5156039d195d2ece0 # v8
       if: ${{ github.event_name == 'schedule' && (steps.assemble-revisions.outputs.revisions != '[]') }}
       with:
@@ -151,3 +155,29 @@ jobs:
         token: ${{ secrets.REPO_ACCESS_TOKEN }}
         add-paths: |
           charms/worker/k8s/templates/*.yaml
+
+    - name: Close superseded pull requests
+      if: ${{ github.event_name == 'schedule' && steps.assemble-revisions.outputs.revisions != '[]' && steps.create-pull-request.outputs.pull-request-number != '' }}
+      run: |-
+        set -euo pipefail
+        OLD_PRS=$(
+          gh api --paginate \
+            -X GET "repos/${GITHUB_REPOSITORY}/pulls" \
+            -f state=open \
+            -f base="${BASE_BRANCH}" \
+            -F per_page=100 |
+            jq -s -r \
+              --arg prefix "revision-update-job/${TRACK}/" \
+              --arg new_pr "${NEW_PR_NUMBER}" \
+              '($new_pr | tonumber) as $new | [.[][] | select(.number != $new and .head.repo != null and .head.repo.id == .base.repo.id and (.head.ref | startswith($prefix))) | .number] | unique[]'
+        )
+        while IFS= read -r pr; do
+          [[ -n "${pr}" ]] || continue
+          gh pr comment "${pr}" --repo "${GITHUB_REPOSITORY}" --body "Superseded by #${NEW_PR_NUMBER}."
+          gh pr close "${pr}" --repo "${GITHUB_REPOSITORY}"
+        done <<< "${OLD_PRS}"
+      env:
+        GH_TOKEN: ${{ secrets.REPO_ACCESS_TOKEN }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+        BASE_BRANCH: ${{ matrix.branch }}
+        NEW_PR_NUMBER: ${{ steps.create-pull-request.outputs.pull-request-number }}
