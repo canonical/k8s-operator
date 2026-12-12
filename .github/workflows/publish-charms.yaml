@@ -48,7 +48,7 @@ jobs:
     concurrency:
       group: publish-charm-${{ github.ref }}-${{ matrix.charm.tagPrefix }}-${{ matrix.arch }}
       cancel-in-progress: false
-    uses: canonical/operator-workflows/.github/workflows/publish_charm.yaml@0ad5fa95ddbd34f7fa6a70f552269a4090f35fa3 # main
+    uses: canonical/operator-workflows/.github/workflows/publish_charm.yaml@9d15b03256c647ab80fccffbb376cc1f8fbd4845 # main
     strategy:
       fail-fast: false
       matrix:
