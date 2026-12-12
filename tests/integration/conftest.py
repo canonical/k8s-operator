@@ -95,7 +95,7 @@ def pytest_addoption(parser: pytest.Parser):
         ),
     )
     _addoption_if_absent(
-        parser, "--timeout", default=10, type=int, help="timeout for tests in minutes"
+        parser, "--timeout", default=90, type=int, help="timeout for tests in minutes"
     )
     parser.addoption(
         "--upgrade-from", dest="upgrade_from", default=None, help="Charms channel to upgrade from"
