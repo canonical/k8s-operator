@@ -8,6 +8,7 @@
 
 import logging
 import re
+from collections import Counter
 
 import jubilant
 import pytest
@@ -62,7 +63,13 @@ def _is_pod_ready(pod: k8s_models.V1Pod) -> bool:
     return bool(pod.spec.containers) and len(ready) == len(pod.spec.containers)
 
 
-def _wait_rbd_plugins_ready(v1: CoreV1Api, expected_pods: int) -> None:
+def _csi_namespace(k8s_cluster: jubilant.Juju, app: str) -> str:
+    """Return the Kubernetes namespace configured for a ceph-csi application."""
+    config = k8s_cluster.config(app) or {}
+    return str(config.get("namespace") or "default")
+
+
+def _wait_rbd_plugins_ready(v1: CoreV1Api, expected_pods_by_ns: dict[str, int]) -> None:
     """Restart unready csi-rbdplugin pods and wait until all expected pods are ready.
 
     Pods created before the host loaded rbd (for example in the default namespace) may
@@ -71,16 +78,17 @@ def _wait_rbd_plugins_ready(v1: CoreV1Api, expected_pods: int) -> None:
 
     Args:
         v1: The Kubernetes core API.
-        expected_pods: Minimum number of csi-rbdplugin pods expected across all namespaces.
+        expected_pods_by_ns: Minimum csi-rbdplugin pod count expected per namespace.
     """
-    for pod in v1.list_pod_for_all_namespaces(label_selector=RBD_PLUGIN_SELECTOR).items:
-        if not _is_pod_ready(pod) and pod.metadata.deletion_timestamp is None:
-            log.info(
-                "Deleting unready pod %s/%s so the DaemonSet recreates it",
-                pod.metadata.namespace,
-                pod.metadata.name,
-            )
-            v1.delete_namespaced_pod(pod.metadata.name, pod.metadata.namespace)
+    for namespace in expected_pods_by_ns:
+        for pod in v1.list_namespaced_pod(namespace, label_selector=RBD_PLUGIN_SELECTOR).items:
+            if not _is_pod_ready(pod) and pod.metadata.deletion_timestamp is None:
+                log.info(
+                    "Deleting unready pod %s/%s so the DaemonSet recreates it",
+                    namespace,
+                    pod.metadata.name,
+                )
+                v1.delete_namespaced_pod(pod.metadata.name, namespace)
 
     for attempt in Retrying(
         reraise=True,
@@ -89,14 +97,16 @@ def _wait_rbd_plugins_ready(v1: CoreV1Api, expected_pods: int) -> None:
         before_sleep=before_sleep_log(log, logging.WARNING),
     ):
         with attempt:
-            pods = v1.list_pod_for_all_namespaces(label_selector=RBD_PLUGIN_SELECTOR).items
-            assert len(pods) >= expected_pods, (
-                f"Expected at least {expected_pods} csi-rbdplugin pods, found {len(pods)}"
-            )
-            for pod in pods:
-                assert _is_pod_ready(pod), (
-                    f"Pod {pod.metadata.namespace}/{pod.metadata.name} is not ready yet"
+            for namespace, expected_pods in expected_pods_by_ns.items():
+                pods = v1.list_namespaced_pod(namespace, label_selector=RBD_PLUGIN_SELECTOR).items
+                assert len(pods) >= expected_pods, (
+                    f"Expected at least {expected_pods} csi-rbdplugin pods in namespace "
+                    f"{namespace}, found {len(pods)}"
                 )
+                for pod in pods:
+                    assert _is_pod_ready(pod), (
+                        f"Pod {namespace}/{pod.metadata.name} is not ready yet"
+                    )
 
 
 @pytest.fixture(scope="module")
@@ -130,7 +140,11 @@ def ready_csi_apps(k8s_cluster: jubilant.Juju, api_client: ApiClient, timeout: i
     with fast_forward(k8s_cluster, ONE_MIN):
         wait_active(k8s_cluster, *csi_apps, timeout=timeout * 60)
 
-    _wait_rbd_plugins_ready(v1, expected_pods=len(csi_apps) * len(k8s_units))
+    expected_pods_by_ns = {
+        ns: count * len(k8s_units)
+        for ns, count in Counter(_csi_namespace(k8s_cluster, app) for app in csi_apps).items()
+    }
+    _wait_rbd_plugins_ready(v1, expected_pods_by_ns)
 
 
 @pytest.mark.usefixtures("ready_csi_apps")
