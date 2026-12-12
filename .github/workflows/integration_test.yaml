@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   pack:
     uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@KU-7137/charm-ci-workflow
@@ -20,84 +24,39 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
-      - name: Set up uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
         with:
           enable-cache: true
           python-version: "3.12"
-      - name: Build integration test matrix
+      - name: Build the test matrix
         id: select
+        shell: bash
         run: |
-          set -euo pipefail
-          list_modules() {
-            local arch=$1
-            uv run --frozen --group integration pytest tests/integration --collect-only -q --arch "${arch}" 2>/dev/null \
-              | grep -oE 'tests/integration/test_[^/]+\.py' \
-              | sort -u \
-              | jq -R -s 'split("\n")[:-1]'
+          # Test modules that apply to an architecture, as a JSON array of paths.
+          modules() {
+            uv run --frozen --group integration pytest tests/integration --collect-only -q --arch "$1" \
+              | grep -oE '^tests/integration/test_[a-z0-9_]+\.py' | sort -u | jq -Rsc 'split("\n")[:-1]'
           }
-
-          amd64_modules=$(list_modules amd64)
-          arm64_modules=$(list_modules arm64)
-
-          matrix=$(jq -cn \
-            --argjson amd64 "${amd64_modules}" \
-            --argjson arm64 "${arm64_modules}" '
-            (
-              [ $amd64[] | {
-                  name: ("noble-amd64-" + (split("/")[-1] | sub("\\.py$"; ""))),
-                  arch: "amd64",
-                  "runs-on": ["self-hosted", "linux", "AMD64", "noble", "xlarge"],
-                  "python-version": "3.12",
-                  "pytest-args": .,
-                  "timeout-minutes": 90
-                }
-              ] +
-              [ $arm64[] | {
-                  name: ("noble-arm64-" + (split("/")[-1] | sub("\\.py$"; ""))),
-                  arch: "arm64",
-                  "runs-on": ["self-hosted", "linux", "ARM64", "noble", "large"],
-                  "python-version": "3.12",
-                  "pytest-args": (. + " --lxd-containers"),
-                  "timeout-minutes": 90
-                }
-              ] +
-              [ ["tests/integration/test_k8s.py", "tests/integration/test_smoke.py"][] | {
-                  name: ("resolute-amd64-" + (split("/")[-1] | sub("\\.py$"; ""))),
-                  arch: "amd64",
-                  "runs-on": ["self-hosted", "linux", "AMD64", "resolute", "xlarge"],
-                  "python-version": "3.14",
-                  "pytest-args": (. + " --series=resolute"),
-                  "timeout-minutes": 120
-                }
-              ] +
-              [ ["tests/integration/test_k8s.py", "tests/integration/test_smoke.py"][] | {
-                  name: ("resolute-arm64-" + (split("/")[-1] | sub("\\.py$"; ""))),
-                  arch: "arm64",
-                  "runs-on": ["self-hosted", "linux", "ARM64", "resolute", "xlarge"],
-                  "python-version": "3.14",
-                  "pytest-args": (. + " --lxd-containers --series=resolute"),
-                  "timeout-minutes": 120
-                }
-              ]
-            )
-          ')
-
-          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
-          jq '.' <<< "${matrix}"
+          matrix=$(jq -nc --argjson amd64 "$(modules amd64)" --argjson arm64 "$(modules arm64)" '
+            def jobs($series; $arch; $labels; $args):
+              .[] | {
+                name: "\($series)-\($arch)-\(ltrimstr("tests/integration/") | rtrimstr(".py"))",
+                arch: $arch,
+                "runs-on": (["self-hosted", "linux", ($arch | ascii_upcase), $series] + $labels),
+                "pytest-args": "\(.) \($args)"
+              };
+            ["tests/integration/test_k8s.py", "tests/integration/test_smoke.py"] as $resolute
+            | [ ($amd64 | jobs("noble"; "amd64"; ["xlarge"]; "")),
+                ($arm64 | jobs("noble"; "arm64"; ["large"]; "--lxd-containers")),
+                ($resolute | jobs("resolute"; "amd64"; ["xlarge"]; "--series=resolute")),
+                ($resolute | jobs("resolute"; "arm64"; ["xlarge"]; "--lxd-containers --series=resolute")) ]')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          jq . <<< "$matrix"
 
   integration-tests:
     needs: [pack, select-tests]
     uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@KU-7137/charm-ci-workflow
     with:
       matrix: ${{ needs.select-tests.outputs.matrix }}
-      juju-channel: 3/stable
-      pytest-base-args: >-
-        -v --tb native -s
-        --log-cli-level INFO
-        --log-format "%(asctime)s %(levelname)s %(message)s"
-        --log-date-format "%Y-%m-%d %H:%M:%S"
-        --exitfirst
-        --juju-dump-logs=juju-logs
-        --crash-dump-args='-j snap.k8s.* --as-root --addons-file tests/integration/data/crash_dump_addons/k8s-inspect.yaml -a k8s-inspect'
+      pytest-args: -v -s --tb=native --exitfirst --log-cli-level=INFO --juju-dump-logs=juju-logs
       tmate-debug: true

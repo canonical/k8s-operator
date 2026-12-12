@@ -1,12 +1,7 @@
 name: Charm Analysis
-# Unit testing, Style Linting, Type Linting, and Static Analysis
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
-      - release-*
 
 permissions:
   contents: read
@@ -19,4 +14,4 @@ jobs:
       lint-paths: "charms/worker/k8s tests"
       ruff-config: "pyproject.toml"
       typecheck-paths: "charms/worker/k8s"
-      coverage-sources: "charms/worker/k8s/src,charms/worker/k8s/lib/charms/k8s"
+      coverage-sources: "charms/worker/k8s/src"

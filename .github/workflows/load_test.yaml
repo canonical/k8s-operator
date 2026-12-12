@@ -12,27 +12,14 @@ jobs:
     uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@KU-7137/charm-ci-workflow
     with:
       charm-paths: '["charms/worker/k8s", "charms/worker"]'
-      arches: '[{"id":"amd64","runs-on":"ubuntu-24.04"}]'
+      arches: '[{"id": "amd64", "runs-on": "ubuntu-24.04"}]'
 
   load-tests:
     needs: [pack]
     uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@KU-7137/charm-ci-workflow
     with:
-      juju-channel: 3/stable
       matrix: >-
-        [{
-          "name": "load-tests-amd64",
-          "arch": "amd64",
+        [{"name": "load-tests", "arch": "amd64",
           "runs-on": ["self-hosted", "linux", "AMD64", "noble", "xlarge"],
-          "python-version": "3.12",
-          "pytest-args": "tests/integration",
-          "timeout-minutes": 180
-        }]
-      pytest-base-args: >-
-        -v --tb native -s
-        --log-cli-level INFO
-        --log-format "%(asctime)s %(levelname)s %(message)s"
-        --log-date-format "%Y-%m-%d %H:%M:%S"
-        --exitfirst
-        --juju-dump-logs=juju-logs
-        --crash-dump-args='-j snap.k8s.* --as-root --addons-file tests/integration/data/crash_dump_addons/k8s-inspect.yaml -a k8s-inspect'
+          "pytest-args": "tests/integration"}]
+      pytest-args: -v -s --tb=native --exitfirst --log-cli-level=INFO --juju-dump-logs=juju-logs

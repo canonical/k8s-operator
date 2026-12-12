@@ -134,7 +134,7 @@ We aim to remove this list in the future, and have all tests running in CI.
   the release. In order to run them, make sure you have an active Juju controller with
   an OpenStack cloud, and run:
   ```shell
-  tox run -e integration -- -k test_openstack.py --apply-proxy --model test-openstack --keep-models
+  tox run -e integration -- -k test_openstack.py --apply-proxy --model test-openstack --no-juju-teardown
   ```
 
 Also, make sure that all the [nightly tests] are passing.

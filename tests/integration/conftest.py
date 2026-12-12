@@ -25,6 +25,10 @@ from kubernetes.client import ApiClient, Configuration, CoreV1Api
 from literals import DEFAULT_SNAP_INSTALLATION, ONE_MIN
 
 log = logging.getLogger(__name__)
+CRASH_DUMP_ADDONS = Path(__file__).parent / "data" / "crash_dump_addons" / "k8s-inspect.yaml"
+CRASH_DUMP_ARGS = shlex.join(
+    ["-j", "snap.k8s.*", "--as-root", "--addons-file", str(CRASH_DUMP_ADDONS), "-a", "k8s-inspect"]
+)
 
 
 def _addoption_if_absent(parser: pytest.Parser, *args, **kwargs) -> None:
@@ -127,8 +131,8 @@ def pytest_addoption(parser: pytest.Parser):
         parser,
         "--crash-dump-args",
         action="store",
-        default="",
-        help="Extra arguments passed to juju-crashdump when a test fails",
+        default=CRASH_DUMP_ARGS,
+        help="Arguments passed to juju-crashdump when a test fails",
     )
 
 

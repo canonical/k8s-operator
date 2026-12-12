@@ -140,10 +140,9 @@ def cos_model(
     """Register the COS cluster as a Juju cloud and create a model on it.
 
     The COS model is created and destroyed here rather than through pytest-jubilant's
-    ``juju_factory``: ``juju_factory`` honours ``--no-juju-teardown``, which the
-    ``--keep-models`` flag that CI always passes maps onto, and the COS model must always
-    be destroyed. It also has to go before the test model, which holds the cluster it
-    lives on.
+    ``juju_factory``: ``juju_factory`` honours ``--no-juju-teardown``, and the COS model
+    must always be destroyed. It also has to go before the test model, which holds the
+    cluster it lives on.
 
     Args:
         k8s_cluster: Jubilant Juju instance with the cluster deployed.
