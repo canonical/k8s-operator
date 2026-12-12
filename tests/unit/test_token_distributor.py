@@ -143,3 +143,99 @@ def test_token_manager_get_revoke(manager_klass, request, caplog):
     title = manager_klass.strategy.name.title()
     assert f"Found {title} token for '{secret_key}' on {relation.name}" in caplog.text
     assert f"Revoke {title} token for '{secret_key}' on {relation.name}" in caplog.text
+
+
+def test_allocate_tokens_duplicate_name_retry_marks_joined(caplog):
+    """A stale token-failure retry racing an already-joined node is treated as joined."""
+    api_manager_mock = mock.MagicMock(spec=token_distributor.K8sdAPIManager)
+    api_manager_mock.create_join_token.side_effect = token_distributor.InvalidResponseError(
+        500,
+        '\tbody={"error":"a node with this name is already part of the cluster: \\"node-1\\""}',
+    )
+
+    charm = mock.MagicMock(spec=ops.CharmBase)()
+    charm.get_cluster_name.return_value = "my-cluster"
+    charm.app.name = "k8s"
+    charm.unit.name = "k8s/0"
+
+    remote_app = mock.MagicMock()
+    remote_app.name = "k8s-worker"
+    unit = mock.MagicMock(spec=ops.Unit)()
+    unit.name = "k8s-worker/1"
+
+    relation = mock.MagicMock()
+    relation.name = "k8s-cluster"
+    relation.app = remote_app
+    relation.units = {unit}
+    relation.data = defaultdict(dict)
+
+    node = "node-1"
+    relation.data[unit][token_distributor.CLUSTER_NODE_NAME] = node
+
+    secret_key = token_distributor.CLUSTER_SECRET_ID.format(unit.name)
+    secret = mock.MagicMock(spec=ops.Secret)
+    secret.id = "secret:1"
+    secret.get_content.return_value = {"revision": "0", "token": "stale-token"}
+    relation.data[charm.app][secret_key] = secret.id
+    charm.model.get_secret.return_value = secret
+
+    token_failure = token_distributor.TokenFailure(revision=0, error="boom")
+    relation.data[unit][token_distributor.CLUSTER_TOKEN_FAILURE] = token_failure.model_dump_json()
+
+    distributor = token_distributor.TokenDistributor(charm, "leader-node", api_manager_mock)
+    caplog.set_level("INFO")
+
+    distributor.allocate_tokens(
+        relation,
+        token_distributor.TokenStrategy.CLUSTER,
+        token_distributor.ClusterTokenType.WORKER,
+    )
+
+    assert relation.data[charm.app][unit.name] == f"joined-{node}"
+    assert secret_key not in relation.data[charm.app]
+    secret.remove_all_revisions.assert_called_once_with()
+    assert "already part of the cluster" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "strategy,status_code",
+    [
+        (token_distributor.TokenStrategy.COS, 500),
+        (token_distributor.TokenStrategy.CLUSTER, 503),
+    ],
+)
+def test_allocate_tokens_duplicate_name_non_cluster_or_non_500_raises(strategy, status_code):
+    """COS or non-500 errors are never misclassified as already-joined cluster nodes."""
+    error = token_distributor.InvalidResponseError(
+        status_code,
+        '\tbody={"error":"a node with this name is already part of the cluster: \\"node-1\\""}',
+    )
+    api_manager_mock = mock.MagicMock(spec=token_distributor.K8sdAPIManager)
+    api_manager_mock.create_join_token.side_effect = error
+    api_manager_mock.request_auth_token.side_effect = error
+
+    charm = mock.MagicMock(spec=ops.CharmBase)()
+    charm.get_cluster_name.return_value = "my-cluster"
+    charm.app.name = "k8s"
+    charm.unit.name = "k8s/0"
+
+    remote_app = mock.MagicMock()
+    remote_app.name = "k8s-worker"
+    unit = mock.MagicMock(spec=ops.Unit)()
+    unit.name = "k8s-worker/1"
+
+    relation = mock.MagicMock()
+    relation.name = "k8s-cluster"
+    relation.app = remote_app
+    relation.units = {unit}
+    relation.data = defaultdict(dict)
+    relation.data[unit][token_distributor.CLUSTER_NODE_NAME] = "node-1"
+
+    distributor = token_distributor.TokenDistributor(charm, "leader-node", api_manager_mock)
+    with pytest.raises(token_distributor.InvalidResponseError):
+        distributor.allocate_tokens(
+            relation,
+            strategy,
+            token_distributor.ClusterTokenType.WORKER,
+        )
+    assert unit.name not in relation.data[charm.app]
