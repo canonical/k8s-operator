@@ -125,13 +125,6 @@ def pytest_addoption(parser: pytest.Parser):
     )
     _addoption_if_absent(
         parser,
-        "--keep-models",
-        action="store_true",
-        default=False,
-        help="Keep the models created by the tests (maps to --no-juju-teardown)",
-    )
-    _addoption_if_absent(
-        parser,
         "--crash-dump-args",
         action="store",
         default="",
@@ -140,17 +133,13 @@ def pytest_addoption(parser: pytest.Parser):
 
 
 def pytest_configure(config: pytest.Config):
-    """Validate option combinations and honour the --keep-models compatibility flag.
+    """Validate option combinations.
 
     Args:
         config: The pytest config object.
     """
     if config.getoption("--no-deploy") and config.getoption("--model") is None:
         raise pytest.UsageError("must specify --model when using --no-deploy")
-    if config.getoption("--keep-models"):
-        # operator-workflows always passes --keep-models. pytest-jubilant spells the same
-        # intent --no-juju-teardown.
-        config.option.no_juju_teardown = True
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: List[pytest.Item]):
