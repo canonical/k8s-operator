@@ -69,6 +69,7 @@ ceph-csi-alt:
   csi_integration: ceph
   charm: ceph-csi
   channel: latest/edge
+  base: *base
   config:
     provisioner-replicas: 1
     namespace: ceph-alt
