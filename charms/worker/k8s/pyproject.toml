@@ -116,5 +116,6 @@ extra-paths = ["charms/worker/k8s/src", "charms/worker/k8s/lib"]
 [tool.ty.src]
 exclude = ["charms/worker/k8s/lib"]
 
+# Warnings (e.g. pydantic v1 API deprecations) are reported but don't fail CI.
 [tool.ty.terminal]
 error-on-warning = false
