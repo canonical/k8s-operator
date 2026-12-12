@@ -23,7 +23,7 @@ from helpers import (
     wait_idle,
     wait_pod_phase,
 )
-from literals import DEFAULT_DELAY, ONE_MIN, REPO_ROOT, TEST_DATA
+from literals import DEFAULT_DELAY, DEFAULT_SUCCESSES, ONE_MIN, REPO_ROOT, TEST_DATA
 
 log = logging.getLogger(__name__)
 
@@ -241,6 +241,38 @@ def test_remove_leader_control_plane(k8s_cluster: jubilant.Juju, timeout: int):
     ready_nodes(k8s_cluster, follower, expected_nodes)
 
 
+def _wait_snap_override(
+    k8s_cluster: jubilant.Juju, *, active: bool, timeout: float
+) -> jubilant.Status:
+    """Wait for k8s units to settle with the snap override active or cleared."""
+
+    def ready(status: jubilant.Status) -> bool:
+        units = status.get_units("k8s")
+        return (
+            bool(units)
+            and jubilant.all_active(status)
+            and jubilant.all_agents_idle(status)
+            and all(
+                ("Override" in unit.workload_status.message) is active for unit in units.values()
+            )
+        )
+
+    def error(status: jubilant.Status) -> bool:
+        return jubilant.any_error(status) or any(
+            unit.workload_status.current == "blocked"
+            and "pre-upgrade-check" in unit.workload_status.message
+            for unit in status.get_units("k8s").values()
+        )
+
+    return k8s_cluster.wait(
+        ready,
+        error=error,
+        timeout=timeout,
+        delay=DEFAULT_DELAY,
+        successes=DEFAULT_SUCCESSES,
+    )
+
+
 @pytest.mark.skipif(pinned_revision, reason="only run on latest/edge channel")
 def test_override_snap_resource(
     k8s_cluster: jubilant.Juju, request: pytest.FixtureRequest, timeout: int
@@ -251,13 +283,9 @@ def test_override_snap_resource(
     revert = stage(Path(request.config.option.snap_installation_resource), module)
     override = stage(TEST_DATA / "override-latest-edge.tar.gz", module)
 
-    try:
-        k8s_cluster.cli("attach-resource", "k8s", f"snap-installation={override}")
-        wait_active(k8s_cluster, timeout=timeout * 60)
-        for unit, unit_status in k8s_cluster.status().get_units("k8s").items():
-            assert "Override" in unit_status.workload_status.message, (
-                f"Unit {unit} missing 'Override' in its status message"
-            )
-    finally:
-        k8s_cluster.cli("attach-resource", "k8s", f"snap-installation={revert}")
-        wait_active(k8s_cluster, timeout=timeout * 60)
+    # Wait on the status message transition because units stay active/idle while Juju redeploys.
+    k8s_cluster.cli("attach-resource", "k8s", f"snap-installation={override}")
+    _wait_snap_override(k8s_cluster, active=True, timeout=timeout * 60)
+
+    k8s_cluster.cli("attach-resource", "k8s", f"snap-installation={revert}")
+    _wait_snap_override(k8s_cluster, active=False, timeout=timeout * 60)
