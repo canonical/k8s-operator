@@ -1,21 +1,17 @@
 name: Charm Analysis
-# Unit testing, Style Linting, Type Linting, Static Analysis, and Spelling
 
 on:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  unit-tests:
-    uses: canonical/operator-workflows/.github/workflows/test.yaml@0ad5fa95ddbd34f7fa6a70f552269a4090f35fa3 # main
-    secrets: inherit
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version:
-        - '3.10'
-        - '3.12'
+  charm-ci:
+    uses: canonical/k8s-workflows/.github/workflows/charm-ci.yaml@KU-7137/charm-ci-workflow
     with:
-      charm-directory: charms
-      self-hosted-runner:  false
-      with-uv: true
-      python-version: ${{ matrix.python-version }}
+      python-versions: '["3.12", "3.14"]'
+      lint-paths: "charms/worker/k8s tests"
+      ruff-config: "pyproject.toml"
+      typecheck-paths: "charms/worker/k8s"
+      coverage-sources: "charms/worker/k8s/src"

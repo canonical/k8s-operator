@@ -6,7 +6,7 @@
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 import charmlibs.snap as snap_lib
 import ops
@@ -42,7 +42,7 @@ class JobConfig:
     metrics_path: str
     scheme: str
     target: str
-    relabel_configs: List[Dict[str, Union[str, Sequence[str]]]]
+    relabel_configs: Sequence[Mapping[str, Union[str, Sequence[str]]]]
     static_configs: Optional[List[Any]] = None
 
 

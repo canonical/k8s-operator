@@ -203,7 +203,7 @@ tox run -e integration -- --positional --arguments
 
 #### Useful arguments
 
-`--no-juju-teardown`: Doesn't delete the models once the integration tests are finished. `--keep-models` is accepted as an alias, for compatibility with the shared CI workflows.
+`--no-juju-teardown`: Doesn't delete the models once the integration tests are finished.
 `--juju-model`: Use a fixed prefix for the generated model names instead of `jubilant-<random>`. Combine with `--no-juju-setup` to re-run against models that are already set up.
 `--model`: Run against an existing model instead of creating one -- used together with `--no-deploy` to test a cluster that was deployed some other way (eg by Terraform).
 `--juju-dump-logs[=DIR]`: Write `juju debug-log` for each model before tearing it down (defaults to `./.logs`; the tox env sets `juju-logs`).

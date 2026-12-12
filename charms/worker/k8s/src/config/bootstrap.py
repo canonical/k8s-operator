@@ -93,10 +93,12 @@ def _load_certificates_provider(charm: K8sCharmProtocol) -> str:
     Returns:
         str: The certificate provider name.
     """
-    app = charm.is_control_plane and charm.app or None
+    app = charm.app if charm.is_control_plane else None
     relation = charm.model.get_relation(CLUSTER_RELATION)
-    provider = relation and relation.data[app or relation.app].get(BOOTSTRAP_CERTIFICATES.name)
-    return provider or ""
+    if not relation:
+        return ""
+    target_app = app or relation.app
+    return (relation.data[target_app].get(BOOTSTRAP_CERTIFICATES.name) or "") if target_app else ""
 
 
 def _persist_certificates_provider(charm: K8sCharmProtocol, provider: str) -> None:
@@ -178,7 +180,7 @@ class Controller:
         try:
             if config.datastore not in DATASTORE_NAME_MAPPING:
                 name = BOOTSTRAP_DATASTORE.name
-                drop_none = DATASTORE_NAME_MAPPING.keys() - {None}
+                drop_none = {k for k in DATASTORE_NAME_MAPPING if k is not None}
                 log.error(
                     "Invalid %s: %s. Valid Options are: %s",
                     name,

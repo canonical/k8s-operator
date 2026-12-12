@@ -3,134 +3,60 @@ name: Integration tests
 on:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  charmcraft-channel:
-    runs-on: ubuntu-24.04
-    outputs:
-      channel: ${{ steps.charmcraft.outputs.channel }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          persist-credentials: false
-      - id: charmcraft
-        run: echo "channel=$(cat .charmcraft-channel)" >> $GITHUB_OUTPUT
+  pack:
+    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@KU-7137/charm-ci-workflow
+    with:
+      charm-paths: '["charms/worker/k8s", "charms/worker"]'
 
   select-tests:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
     outputs:
-      amd64: ${{ steps.select.outputs.amd64 }}
-      arm64: ${{ steps.select.outputs.arm64 }}
+      matrix: ${{ steps.select.outputs.matrix }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
-      - name: Setup Astral UV
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
         with:
-          version: "0.11.11"
+          enable-cache: true
           python-version: "3.12"
-      - name: Setup Python
-        run: uv python install
-      - name: Install tox with UV
-        run: uv tool install tox --with tox-uv
-      - name: Select tests
+      - name: Build the test matrix
         id: select
+        shell: bash
         run: |
-          list_modules() {
-            ARCH=$1
-            MODULES=$(tox -e integration -- --collect-only -q --arch "$ARCH" 2>/dev/null \
-              | grep -E '<Module test_.*\.py>' \
-              | sed -E 's/.*<Module (test_[^.]*)\.py>.*/\1/' \
-              | sort -u)
-            jq -c -R -s 'split("\n")[:-1]' <<< "${MODULES}"
+          # Test modules that apply to an architecture, as a JSON array of paths.
+          modules() {
+            uv run --frozen --group integration pytest tests/integration --collect-only -q --arch "$1" \
+              | grep -oE '^tests/integration/test_[a-z0-9_]+\.py' | sort -u | jq -Rsc 'split("\n")[:-1]'
           }
-          amd64=$(list_modules amd64)
-          arm64=$(list_modules arm64)
-          echo "amd64=${amd64}" >> "$GITHUB_OUTPUT"
-          echo "arm64=${arm64}" >> "$GITHUB_OUTPUT"
+          matrix=$(jq -nc --argjson amd64 "$(modules amd64)" --argjson arm64 "$(modules arm64)" '
+            def jobs($series; $arch; $labels; $args):
+              .[] | {
+                name: "\($series)-\($arch)-\(ltrimstr("tests/integration/") | rtrimstr(".py"))",
+                arch: $arch,
+                "runs-on": (["self-hosted", "linux", ($arch | ascii_upcase), $series] + $labels),
+                "pytest-args": "\(.) \($args)"
+              };
+            ["tests/integration/test_k8s.py", "tests/integration/test_smoke.py"] as $resolute
+            | [ ($amd64 | jobs("noble"; "amd64"; ["xlarge"]; "")),
+                ($arm64 | jobs("noble"; "arm64"; ["large"]; "--lxd-containers")),
+                ($resolute | jobs("resolute"; "amd64"; ["xlarge"]; "--series=resolute")),
+                ($resolute | jobs("resolute"; "arm64"; ["xlarge"]; "--lxd-containers --series=resolute")) ]')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          jq . <<< "$matrix"
 
   integration-tests:
-    uses: canonical/operator-workflows/.github/workflows/integration_test.yaml@0ad5fa95ddbd34f7fa6a70f552269a4090f35fa3 # main
-    needs: [charmcraft-channel, select-tests]
-    permissions:
-      contents: read
-      actions: write
-    secrets: inherit
-    strategy:
-      matrix:
-        arch:
-          # built on azure, test on self-hosted
-          - id: amd64
-            builder-label: ubuntu-24.04
-            tester-arch: AMD64
-            tester-size: xlarge
-            modules: ${{ needs.select-tests.outputs.amd64 }}
-          # built on GitHub-hosted, test on self-hosted
-          - id: arm64
-            builder-label: ubuntu-24.04-arm
-            tester-arch: ARM64
-            tester-size: large
-            modules: ${{ needs.select-tests.outputs.arm64 }}
+    needs: [pack, select-tests]
+    uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@KU-7137/charm-ci-workflow
     with:
-      identifier: ${{ matrix.arch.id }}
-      builder-runner-label: ${{ matrix.arch.builder-label }}
-      charmcraft-channel: ${{ needs.charmcraft-channel.outputs.channel }}
-      extra-arguments: >-
-        ${{ matrix.arch.id == 'arm64' && ' --lxd-containers' || '' }}
-      modules: ${{ matrix.arch.modules }}
-      juju-channel: 3/stable
-      provider: lxd
-      self-hosted-runner: true
-      self-hosted-runner-arch: ${{ matrix.arch.tester-arch }}
-      self-hosted-runner-label: ${{ matrix.arch.tester-size }}
-      test-timeout: 600
-      test-tox-env: integration
-      trivy-fs-enabled: false
-      trivy-image-config: "trivy.yaml"
+      matrix: ${{ needs.select-tests.outputs.matrix }}
+      pytest-args: -v -s --tb=native --exitfirst --log-cli-level=INFO --juju-dump-logs=juju-logs
       tmate-debug: true
-      with-uv: true
-
-  integration-tests-resolute:
-    uses: canonical/operator-workflows/.github/workflows/integration_test.yaml@0ad5fa95ddbd34f7fa6a70f552269a4090f35fa3 # main
-    needs: [charmcraft-channel]
-    permissions:
-      contents: read
-      actions: write
-    secrets: inherit
-    strategy:
-      matrix:
-        arch:
-          - id: amd64
-            builder-label: ubuntu-26.04
-            tester-arch: AMD64
-            tester-size: xlarge
-            modules: '["test_k8s", "test_smoke"]'
-          - id: arm64
-            builder-label: ubuntu-26.04-arm
-            tester-arch: ARM64
-            tester-size: xlarge
-            modules: '["test_k8s", "test_smoke"]'
-    with:
-      identifier: ${{ matrix.arch.id }}
-      builder-runner-label: ${{ matrix.arch.builder-label }}
-      charmcraft-channel: ${{ needs.charmcraft-channel.outputs.channel }}
-      extra-arguments: >-
-        ${{ matrix.arch.id == 'arm64' && ' --lxd-containers --series=resolute' || ' --series=resolute' }}
-      modules: ${{ matrix.arch.modules }}
-      juju-channel: 3/stable
-      provider: lxd
-      self-hosted-runner: true
-      self-hosted-runner-arch: ${{ matrix.arch.tester-arch }}
-      self-hosted-runner-label: ${{ matrix.arch.tester-size }}
-      test-timeout: 900
-      test-tox-env: integration
-      trivy-fs-enabled: false
-      trivy-image-config: "trivy.yaml"
-      tmate-debug: true
-      with-uv: true
-      # this is a workaround since "resolute" is not supported in operator-workflows and hence 3.14 that comes with it
-      python-version: 3.14
-      # operator-workflows appends "noble" to the request labels by default. we need to change it to resolute
-      self-hosted-runner-image: resolute

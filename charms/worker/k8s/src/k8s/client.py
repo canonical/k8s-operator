@@ -42,7 +42,7 @@ def kubectl(*args: str, kubeconfig: None | Path = None, **kwds) -> str:
     subprocess_kwds = {"text": True, "timeout": 30, **kwds}
     log.info("%s, %s", " ".join(cmd), subprocess_kwds)
     try:
-        return subprocess.check_output(cmd, **subprocess_kwds)
+        return subprocess.check_output(cmd, **subprocess_kwds)  # ty: ignore[no-matching-overload]
     except subprocess.CalledProcessError as e:
         log.error("Command failed: %s\nreturncode: %s\nstdout: %s", cmd, e.returncode, e.output)
         raise
