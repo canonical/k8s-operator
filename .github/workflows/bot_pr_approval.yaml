@@ -5,5 +5,7 @@ on:
 
 jobs:
   bot_pr_approval:
+    permissions:
+      pull-requests: write
     uses: canonical/operator-workflows/.github/workflows/bot_pr_approval.yaml@0ad5fa95ddbd34f7fa6a70f552269a4090f35fa3 # main
     secrets: inherit
