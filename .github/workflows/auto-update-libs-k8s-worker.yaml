@@ -6,7 +6,7 @@ on:
 
 jobs:
   charmcraft-channel:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       channel: ${{ steps.charmcraft.outputs.channel }}
     steps:
