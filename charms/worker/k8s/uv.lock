@@ -927,7 +927,7 @@ requires-dist = [
     { name = "charm-lib-interface-external-cloud-provider", git = "https://github.com/charmed-kubernetes/charm-lib-interface-external-cloud-provider?rev=e9cadd749ff8e2a6c81fadb0268a8b10e26876be" },
     { name = "charm-lib-node-base", git = "https://github.com/charmed-kubernetes/layer-kubernetes-node-base?subdirectory=ops&rev=3d7b34bd10aa5ef8dfca4f671a6e4757ec6c153a" },
     { name = "charmlibs-interfaces-tls-certificates" },
-    { name = "charmlibs-snap" },
+    { name = "charmlibs-snap", specifier = ">=1,<2" },
     { name = "charms-contextual-status" },
     { name = "charms-reconciler" },
     { name = "cosl" },
