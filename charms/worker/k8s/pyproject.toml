@@ -56,7 +56,7 @@ integration = [
     "pytest-jubilant>=2,<3",
     "pytest-sugar",
     "tenacity",
-    "requests <2.34",  # https://github.com/canonical/pylxd/issues/579
+    "requests <2.35",  # https://github.com/canonical/pylxd/issues/579
 ]
 conformance = ["yq"]
 
