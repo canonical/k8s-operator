@@ -20,10 +20,10 @@ from helpers import (
     unit_names,
     wait_active,
     wait_blocked,
-    wait_idle,
     wait_pod_phase,
 )
 from literals import DEFAULT_DELAY, DEFAULT_SUCCESSES, ONE_MIN, REPO_ROOT, TEST_DATA
+from tenacity import Retrying, before_sleep_log, stop_after_delay, wait_fixed
 
 log = logging.getLogger(__name__)
 
@@ -111,19 +111,35 @@ def test_nodes_labelled(request: pytest.FixtureRequest, k8s_cluster: jubilant.Ju
             k8s_cluster.config(app, label_config)
         wait_active(k8s_cluster, *APPS, timeout=timeout * 60)
 
-    nodes = get_rsc(k8s_cluster, leader, "nodes")
-    labelled = [n for n in nodes if testname in n["metadata"]["labels"]]
-    juju_nodes = [n for n in nodes if "juju-charm" in n["metadata"]["labels"]]
-    assert expected_nodes == len(labelled), "Not all nodes labelled with custom-label"
-    assert expected_nodes == len(juju_nodes), "Not all nodes labelled as juju-charms"
+    for attempt in Retrying(
+        stop=stop_after_delay(120),
+        wait=wait_fixed(5),
+        before_sleep=before_sleep_log(log, logging.WARNING),
+        reraise=True,
+    ):
+        with attempt:
+            nodes = get_rsc(k8s_cluster, leader, "nodes")
+            labelled = [n for n in nodes if testname in n["metadata"]["labels"]]
+            juju_nodes = [n for n in nodes if "juju-charm" in n["metadata"]["labels"]]
+            assert expected_nodes == len(labelled), "Not all nodes labelled with custom-label"
+            assert expected_nodes == len(juju_nodes), "Not all nodes labelled as juju-charms"
 
     # Set an INVALID node-label on both k8s and worker
     label_config = {"node-labels": f"{testname}=invalid="}
     for app in APPS:
         k8s_cluster.config(app, label_config)
-    wait_idle(k8s_cluster, *APPS, timeout=timeout * 60)
-    leader_status = k8s_cluster.status().get_units("k8s")[leader]
-    assert leader_status.workload_status.current == "blocked", "Leader not blocked"
+    # Wait for blocked status explicitly so stale active/idle cannot slip past.
+    status = k8s_cluster.wait(
+        lambda s: (
+            s.get_units("k8s")[leader].workload_status.current == "blocked"
+            and jubilant.all_agents_idle(s, *APPS)
+        ),
+        error=lambda s: jubilant.any_error(s, *APPS),
+        timeout=timeout * 60,
+        delay=DEFAULT_DELAY,
+        successes=DEFAULT_SUCCESSES,
+    )
+    leader_status = status.get_units("k8s")[leader]
     assert "node-labels" in leader_status.workload_status.message, "Leader had unexpected warning"
 
     # Test resetting all label config
@@ -131,9 +147,16 @@ def test_nodes_labelled(request: pytest.FixtureRequest, k8s_cluster: jubilant.Ju
         for app in APPS:
             k8s_cluster.config(app, reset=list(label_config))
         wait_active(k8s_cluster, *APPS, timeout=timeout * 60)
-    nodes = get_rsc(k8s_cluster, leader, "nodes")
-    labelled = [n for n in nodes if testname in n["metadata"]["labels"]]
-    assert 0 == len(labelled), "Not all nodes labelled without custom-label"
+    for attempt in Retrying(
+        stop=stop_after_delay(120),
+        wait=wait_fixed(5),
+        before_sleep=before_sleep_log(log, logging.WARNING),
+        reraise=True,
+    ):
+        with attempt:
+            nodes = get_rsc(k8s_cluster, leader, "nodes")
+            labelled = [n for n in nodes if testname in n["metadata"]["labels"]]
+            assert 0 == len(labelled), "Not all nodes labelled without custom-label"
 
 
 @pytest.mark.usefixtures("preserve_charm_config")
@@ -149,10 +172,17 @@ def test_cluster_annotations(
         k8s_cluster.config("k8s", annotation_config)
         wait_active(k8s_cluster, "k8s", timeout=timeout * 60)
 
-    annotations = get_k8sd_cluster_config_annotations(k8s_cluster, leader)
-    assert annotations.get(testname) == "true", (
-        f"Expected annotation {testname}=true to reach k8sd, got: {annotations}"
-    )
+    for attempt in Retrying(
+        stop=stop_after_delay(120),
+        wait=wait_fixed(5),
+        before_sleep=before_sleep_log(log, logging.WARNING),
+        reraise=True,
+    ):
+        with attempt:
+            annotations = get_k8sd_cluster_config_annotations(k8s_cluster, leader)
+            assert annotations.get(testname) == "true", (
+                f"Expected annotation {testname}=true to reach k8sd, got: {annotations}"
+            )
 
     # Remove the annotation via the key=- deletion marker. Resetting the charm
     # config to its default (empty) value alone would leave the annotation
@@ -162,10 +192,17 @@ def test_cluster_annotations(
         k8s_cluster.config("k8s", removal_config)
         wait_active(k8s_cluster, "k8s", timeout=timeout * 60)
 
-    annotations = get_k8sd_cluster_config_annotations(k8s_cluster, leader)
-    assert testname not in annotations, (
-        f"Expected annotation {testname} to be removed from k8sd, got: {annotations}"
-    )
+    for attempt in Retrying(
+        stop=stop_after_delay(120),
+        wait=wait_fixed(5),
+        before_sleep=before_sleep_log(log, logging.WARNING),
+        reraise=True,
+    ):
+        with attempt:
+            annotations = get_k8sd_cluster_config_annotations(k8s_cluster, leader)
+            assert testname not in annotations, (
+                f"Expected annotation {testname} to be removed from k8sd, got: {annotations}"
+            )
 
     with fast_forward(k8s_cluster, ONE_MIN):
         k8s_cluster.config("k8s", reset=list(removal_config))
