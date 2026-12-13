@@ -22,7 +22,6 @@ jobs:
       - name: Checkout the Repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
-          ref: ${{matrix.branch}}
           fetch-depth: 0
           persist-credentials: false
 
@@ -30,15 +29,6 @@ jobs:
         run: |
           sudo snap install astral-uv --classic
           uv tool install tox --with tox-uv
-
-      - name: Install Python Tools
-        run: |
-          pushd charms/worker/k8s
-          uv sync
-          source .venv/bin/activate
-          uv pip install pylint flake8
-          echo "PATH=$PATH" >> "$GITHUB_ENV"
-          popd
 
       - name: Run tox tests to create coverage.xml
         run: |
@@ -48,8 +38,18 @@ jobs:
           GENERATED_COVERAGE_XML=$(find "$GITHUB_WORKSPACE" -type f -name "coverage.xml")
           mv "$GENERATED_COVERAGE_XML" cover/coverage.xml
 
+      - name: Install Python Tools
+        env:
+          UV_PYTHON_PREFERENCE: only-managed
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/tics-venv
+        run: |
+          uv sync --directory charms/worker/k8s --locked --python 3.12
+          uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" pylint flake8
+          echo "$UV_PROJECT_ENVIRONMENT/bin" >> "$GITHUB_PATH"
+          echo "PATH=$UV_PROJECT_ENVIRONMENT/bin:$PATH" >> "$GITHUB_ENV"
+
       - name: Run TICS
-        uses: tiobe/tics-github-action@016a4d79f3027fe7b4a2901619a58c745ab7cadf # v3
+        uses: tiobe/tics-github-action@ef5606b61f5cf77831ea000680ed1dfad34ceff3 # v4.2.0
         with:
           mode: qserver
           project: ${{ github.event.repository.name }}
