@@ -22,6 +22,7 @@ import os
 import shlex
 import socket
 import subprocess
+import urllib.error
 from collections import defaultdict
 from functools import cached_property
 from pathlib import Path
@@ -419,6 +420,11 @@ class K8sCharm(K8sCharmProtocol):
         subprocess.run(["/usr/bin/sudo", "/usr/bin/rm", "-rf", "/sbin"], check=True)
         subprocess.run(["/usr/bin/sudo", "/usr/bin/ln", "-s", "/usr/sbin", "/sbin"], check=True)
 
+    @on_error(
+        ops.WaitingStatus("Waiting for snapd."),
+        TimeoutError,
+        urllib.error.URLError,
+    )
     @on_error(
         ops.BlockedStatus("Failed to install snaps."),
         snap_lib.SnapError,
