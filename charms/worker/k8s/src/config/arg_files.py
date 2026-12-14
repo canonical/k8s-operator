@@ -154,9 +154,8 @@ class FileArgsConfig:
             services: the names of the services to restart.
         """
         if services:
-            cache = snap.SnapCache()
             log.info("Restarting services: %s", ", ".join(services))
-            cache[SNAP_NAME].restart(services)
+            snap.restart(SNAP_NAME, services)
 
     def _load(self):
         """Load the arguments for each service from the files."""

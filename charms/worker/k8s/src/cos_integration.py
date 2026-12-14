@@ -5,10 +5,11 @@
 
 import json
 import logging
+import os
+import subprocess
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Union
 
-import charmlibs.snap as snap_lib
 import ops
 from charms.grafana_agent.v0.cos_agent import CosAgentProviderUnitData
 from literals import COS_RELATION, DATASTORE_TYPE_ETCD, SNAP_NAME
@@ -113,15 +114,26 @@ class COSIntegration(ops.Object):
                 when the state cannot be determined, so that a job is never dropped by
                 mistake.
         """
+        service_name = f"{SNAP_NAME}.{KUBE_PROXY_SERVICE}"
         try:
-            services = snap_lib.SnapCache()[SNAP_NAME].services
-        except (snap_lib.Error, OSError):
+            output = subprocess.check_output(
+                ["/usr/bin/snap", "services", service_name],
+                text=True,
+                stderr=subprocess.PIPE,
+                env={**os.environ, "LC_ALL": "C"},
+            )
+        except (subprocess.CalledProcessError, OSError):
             log.exception("Could not determine whether kube-proxy is enabled.")
             return True
-        if (service := services.get(KUBE_PROXY_SERVICE)) is None:
-            log.warning("The %s snap has no %s service.", SNAP_NAME, KUBE_PROXY_SERVICE)
-            return True
-        return service["enabled"]
+        for line in output.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] == service_name:
+                if parts[1] in ("enabled", "disabled"):
+                    return parts[1] == "enabled"
+                log.warning("Unexpected startup state for %s: %s", service_name, parts[1])
+                return True
+        log.warning("The %s snap has no %s service.", SNAP_NAME, KUBE_PROXY_SERVICE)
+        return True
 
     def kube_proxy_job_stale(self) -> bool:
         """Report whether the published kube-proxy scrape job disagrees with this node.

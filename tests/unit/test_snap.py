@@ -56,85 +56,109 @@ def block_refresh():
         yield mocked
 
 
-@mock.patch("snap.snap_lib.SnapCache")
+def _installed_info(
+    revision: str = "1234", tracking: str = "latest/edge", classic: bool = True
+) -> snap.snap_lib.InstalledInfo:
+    return snap.snap_lib.InstalledInfo(
+        name="k8s",
+        classic=classic,
+        tracking=tracking,
+        revision=revision,
+        version="1.32.0",
+        hold=None,
+    )
+
+
 @pytest.mark.parametrize(
-    "state, as_file",
+    "installed, args",
     [
-        [("present", "1234", None), False],
-        [("present", None, "edge"), False],
-        [("present", None, None), True],
+        (
+            _installed_info(revision="1234", tracking=""),
+            snap.SnapStoreArgument(name="k8s", revision="5678"),
+        ),
+        (
+            _installed_info(revision="1234", tracking="edge"),
+            snap.SnapStoreArgument(name="k8s", channel="beta"),
+        ),
+        (
+            _installed_info(revision="1234", tracking=""),
+            snap.SnapFileArgument(name="k8s", filename=Path("k8s_1234.snap")),
+        ),
     ],
     ids=[
-        "installed & store-by-channel",
         "installed & store-by-revision",
+        "installed & store-by-channel",
         "installed & file-without-override",
     ],
 )
-def test_block_refresh(cache, state, as_file, caplog, resource_snap_installation):
+def test_block_refresh(installed, args, caplog):
     """Test block refresh."""
     caplog.set_level(0)
-    k8s_snap = cache()["k8s"]
-    k8s_snap.state, k8s_snap.revision, k8s_snap.channel = state
-    if as_file:
-        args = snap.SnapFileArgument(
-            name="k8s",
-            filename=resource_snap_installation.parent / "k8s_1234.snap",
-        )
-    else:
-        args = snap.SnapStoreArgument(
-            name="k8s",
-            channel="beta" if k8s_snap.channel else None,
-            revision="5678" if k8s_snap.revision else None,
-        )
-    assert snap.block_refresh(k8s_snap, args)
+    assert snap.block_refresh(installed, args)
     assert "Blocking k8s snap refresh" in caplog.text
 
 
-@mock.patch("snap.snap_lib.SnapCache")
 @pytest.mark.parametrize(
-    "state, overridden",
+    "installed, args, overridden, upgrade_granted",
     [
-        [("available", None, None), None],
-        [("present", "1234", None), None],
-        [("present", None, "edge"), None],
-        [("present", None, None), True],
+        (None, snap.SnapStoreArgument(name="k8s", channel="edge"), False, False),
+        (
+            _installed_info(revision="1234", tracking=""),
+            snap.SnapStoreArgument(name="k8s", revision="1234"),
+            False,
+            False,
+        ),
+        (
+            _installed_info(revision="1234", tracking="edge"),
+            snap.SnapStoreArgument(name="k8s", channel="edge"),
+            False,
+            False,
+        ),
+        (
+            _installed_info(revision="1234", tracking="stable"),
+            snap.SnapStoreArgument(name="k8s", channel="edge"),
+            True,
+            False,
+        ),
+        (
+            _installed_info(revision="1234", tracking="stable"),
+            snap.SnapStoreArgument(name="k8s", revision="5678"),
+            False,
+            True,
+        ),
     ],
     ids=[
         "not installed yet",
-        "installed & store-by-same-channel",
         "installed & store-by-same-revision",
+        "installed & store-by-same-channel",
         "installed & override",
+        "installed & upgrade-granted",
     ],
 )
-def test_not_block_refresh(cache, state, overridden, caplog, resource_snap_installation):
+def test_not_block_refresh(
+    installed, args, overridden, upgrade_granted, caplog, resource_snap_installation
+):
     """Test block refresh."""
     caplog.set_level(0)
-    k8s_snap = cache()["k8s"]
-    k8s_snap.state, k8s_snap.revision, k8s_snap.channel = state
     if overridden:
         resource_snap_installation.write_text(
             "amd64:\n- install-type: store\n  name: k8s\n  channel: edge"
         )
-    args = snap.SnapStoreArgument(
-        name="k8s",
-        channel=k8s_snap.channel,
-        revision=k8s_snap.revision,
-    )
-    assert not snap.block_refresh(k8s_snap, args)
+    assert not snap.block_refresh(installed, args, upgrade_granted=upgrade_granted)
     assert "Allowing k8s snap" in caplog.text
 
 
 @pytest.mark.usefixtures("missing_snap_installation")
 def test_parse_no_file(harness):
     """Test no file exists."""
-    with pytest.raises(snap.snap_lib.SnapError):
+    with pytest.raises(snap.SnapManagementError):
         snap._parse_management_arguments(harness.charm.snap_installation_resource)
 
 
 def test_parse_invalid_file(snap_installation, harness):
     """Test file is invalid."""
     snap_installation.return_value = io.BytesIO(b"example: =")
-    with pytest.raises(snap.snap_lib.SnapError):
+    with pytest.raises(snap.SnapManagementError):
         snap._parse_management_arguments(harness.charm.snap_installation_resource)
 
 
@@ -143,7 +167,7 @@ def test_parse_invalid_arch(mock_checkoutput, snap_installation, harness):
     """Test file has invalid arch."""
     snap_installation.return_value = io.BytesIO(b"{}")
     mock_checkoutput().decode.return_value = "amd64"
-    with pytest.raises(snap.snap_lib.SnapError):
+    with pytest.raises(snap.SnapManagementError):
         snap._parse_management_arguments(harness.charm.snap_installation_resource)
 
 
@@ -152,7 +176,7 @@ def test_parse_validation_error(mock_checkoutput, snap_installation, harness):
     """Test file cannot be parsed."""
     snap_installation.return_value = io.BytesIO(b"amd64:\n- {}")
     mock_checkoutput().decode.return_value = "amd64"
-    with pytest.raises(snap.snap_lib.SnapError):
+    with pytest.raises(snap.SnapManagementError):
         snap._parse_management_arguments(harness.charm.snap_installation_resource)
 
 
@@ -285,45 +309,131 @@ amd64:
 
 @pytest.mark.usefixtures("block_refresh")
 @mock.patch("snap._parse_management_arguments")
-@mock.patch("snap.snap_lib.install_local")
-@mock.patch("snap.snap_lib.SnapCache")
-def test_management_installs_local(cache, install_local, args, harness):
-    """Test installer uses local installer."""
-    k8s_snap = cache()["k8s"]
-    args.return_value = [snap.SnapFileArgument(name="k8s", filename=Path("path/to/thing"))]
+@mock.patch("snap._install_local")
+@mock.patch("snap.snap_lib.ensure_installed")
+@mock.patch("snap.snap_lib.list_one")
+@pytest.mark.parametrize("revision", [None, "123", "x1"])
+def test_management_installs_local(
+    list_one, ensure_installed, install_local, args, revision, harness
+):
+    """Test installer uses local installer unless local revision x1 is already installed."""
+    if revision is None:
+        list_one.side_effect = snap.snap_lib.NotInstalledError(
+            "snap not installed", kind="snap-not-found", value="k8s"
+        )
+    else:
+        list_one.return_value = _installed_info(revision=revision)
+    args.return_value = [
+        snap.SnapFileArgument(
+            name="k8s", filename=Path("path/to/thing"), classic=True, dangerous=True
+        )
+    ]
     snap.management(harness.charm)
-    k8s_snap.ensure.assert_not_called()
-    install_local.assert_called_once_with(filename=Path("path/to/thing"))
+    ensure_installed.assert_not_called()
+    if revision == "x1":
+        install_local.assert_not_called()
+    else:
+        install_local.assert_called_once_with(
+            filename=Path("path/to/thing"), classic=True, devmode=False, dangerous=True
+        )
+
+
+@mock.patch("snap.subprocess.run")
+def test_install_local(run):
+    """Test local snap install passes flags and wraps subprocess failures."""
+    snap._install_local(Path("k8s.snap"), classic=True, dangerous=True)
+    run.assert_called_once_with(
+        ["/usr/bin/snap", "install", "k8s.snap", "--classic", "--dangerous"],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+
+    run.side_effect = subprocess.CalledProcessError(1, ["snap"], stderr="bad snap")
+    with pytest.raises(snap.snap_lib.Error, match="bad snap"):
+        snap._install_local(Path("k8s.snap"))
 
 
 @pytest.mark.usefixtures("block_refresh")
 @mock.patch("snap._parse_management_arguments")
-@mock.patch("snap.snap_lib.install_local")
-@mock.patch("snap.snap_lib.SnapCache")
-@pytest.mark.parametrize("revision", [None, "123"])
-def test_management_installs_store_from_channel(cache, install_local, args, revision, harness):
-    """Test installer uses store installer."""
-    k8s_snap = cache()["k8s"]
-    k8s_snap.revision = revision
+@mock.patch("snap._install_local")
+@mock.patch("snap.snap_lib.hold")
+@mock.patch("snap.snap_lib.ensure_installed")
+@mock.patch("snap.snap_lib.list_one")
+@pytest.mark.parametrize(
+    "installed, changed, expected_classic",
+    [
+        (None, True, False),
+        (_installed_info(revision="123", classic=False), True, False),
+        (_installed_info(revision="123", classic=True), False, True),
+    ],
+)
+def test_management_installs_store_from_channel(
+    list_one,
+    ensure_installed,
+    hold,
+    install_local,
+    args,
+    installed,
+    changed,
+    expected_classic,
+    harness,
+):
+    """Test installer uses store installer and preserves classic confinement on refresh."""
+    if installed is None:
+        list_one.side_effect = snap.snap_lib.NotInstalledError(
+            "snap not installed", kind="snap-not-found", value="k8s"
+        )
+    else:
+        list_one.return_value = installed
+    ensure_installed.return_value = changed
     args.return_value = [snap.SnapStoreArgument(name="k8s", channel="edge")]
     snap.management(harness.charm)
     install_local.assert_not_called()
-    k8s_snap.ensure.assert_called_once_with(state=snap.snap_lib.SnapState.Present, channel="edge")
+    ensure_installed.assert_called_once_with(
+        "k8s", channel="edge", revision=None, classic=expected_classic, update=False
+    )
+    if changed:
+        hold.assert_called_once_with("k8s")
+    else:
+        hold.assert_not_called()
 
 
 @pytest.mark.usefixtures("block_refresh")
 @mock.patch("snap._parse_management_arguments")
-@mock.patch("snap.snap_lib.install_local")
-@mock.patch("snap.snap_lib.SnapCache")
+@mock.patch("snap._install_local")
+@mock.patch("snap.snap_lib.hold")
+@mock.patch("snap.snap_lib.ensure_installed", return_value=True)
+@mock.patch("snap.snap_lib.list_one")
 @pytest.mark.parametrize("revision", [None, "456", "123"])
-def test_management_installs_store_from_revision(cache, install_local, args, revision, harness):
+def test_management_installs_store_from_revision(
+    list_one, ensure_installed, hold, install_local, args, revision, harness
+):
     """Test installer uses store installer."""
-    k8s_snap = cache()["k8s"]
-    k8s_snap.revision = revision
+    if revision is None:
+        list_one.side_effect = snap.snap_lib.NotInstalledError(
+            "snap not installed", kind="snap-not-found", value="k8s"
+        )
+    else:
+        list_one.return_value = _installed_info(revision=revision, classic=False)
     args.return_value = [snap.SnapStoreArgument(name="k8s", revision=123)]
     snap.management(harness.charm)
     install_local.assert_not_called()
-    k8s_snap.ensure.assert_called_once_with(state=snap.snap_lib.SnapState.Present, revision="123")
+    ensure_installed.assert_called_once_with(
+        "k8s", channel=None, revision="123", classic=False, update=False
+    )
+    hold.assert_called_once_with("k8s")
+
+
+@mock.patch("snap._parse_management_arguments")
+@mock.patch("snap.snap_lib.remove")
+@mock.patch("snap.snap_lib.list_one")
+def test_management_removes_snap(list_one, remove, args, harness):
+    """Test management removes snaps when remove=True."""
+    args.return_value = [snap.SnapStoreArgument(name="k8s", channel="edge")]
+    snap.management(harness.charm, remove=True)
+    remove.assert_called_once_with("k8s")
+    list_one.assert_not_called()
 
 
 @mock.patch("subprocess.check_output")

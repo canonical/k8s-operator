@@ -13,11 +13,11 @@ from pathlib import Path
 from unittest import mock
 
 import charm
+import charmlibs.snap as snap_lib
 import containerd
 import k8s.node
 import ops
 import pytest
-from charmlibs.snap import SnapError
 from charms.contextual_status import ReconcilerError
 from k8sd_api_manager import (
     BootstrapConfig,
@@ -559,7 +559,7 @@ def test_completed_cleanup_is_not_repeated(removing_worker):
         assert harness.charm._stored.cleanup_complete
 
         readiness.side_effect = FileNotFoundError("kubectl was removed with the snap")
-        remove.side_effect = SnapError("snap is already removed")
+        remove.side_effect = snap_lib.Error("snap is already removed")
         for number in (1, 2):
             harness.remove_relation_unit(peer, f"{harness.charm.app.name}/{number}")
         harness.charm.on.stop.emit()
@@ -617,7 +617,9 @@ def test_cleanup_retries_after_uncluster_timeout(removing_worker):
     remove.assert_called_once()
 
 
-@pytest.mark.parametrize("error", [SnapError("snap removal failed"), ReconcilerError("pending")])
+@pytest.mark.parametrize(
+    "error", [snap_lib.Error("snap removal failed"), ReconcilerError("pending")]
+)
 def test_cleanup_retries_after_snap_removal_failure(removing_worker, error):
     """Snap failures leave cleanup incomplete and retryable."""
     harness, _, _, remove = removing_worker

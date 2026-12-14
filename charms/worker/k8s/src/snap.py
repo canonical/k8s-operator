@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+from enum import Enum
 from pathlib import Path
 from typing import List, Literal, Optional, Tuple, Union
 
@@ -46,6 +47,18 @@ def _yaml_write(path: Path, content: dict) -> None:
     """
     with path.open(mode="w", encoding="utf-8") as f:
         yaml.safe_dump(content, f)
+
+
+class SnapState(str, Enum):
+    """Desired installation state for a store snap."""
+
+    PRESENT = "present"
+    ABSENT = "absent"
+    LATEST = "latest"
+
+
+class SnapManagementError(snap_lib.Error):
+    """Raised when snap management or manifest handling fails."""
 
 
 class SnapFileArgument(BaseModel):
@@ -86,7 +99,7 @@ class SnapStoreArgument(BaseModel):
     name: str = Field(exclude=True)
     classic: Optional[bool] = None
     devmode: Optional[bool] = None
-    state: Optional[snap_lib.SnapState] = Field(snap_lib.SnapState.Present)
+    state: Optional[SnapState] = Field(default=SnapState.PRESENT)
     channel: Optional[str] = None
     cohort: Optional[str] = None
     revision: Optional[str] = None
@@ -182,7 +195,7 @@ def _select_snap_installation(resource: CharmResource) -> Path:
         path: The path to the snap_installation manifest
 
     Raises:
-        SnapError: when the management issue cannot be resolved
+        SnapManagementError: when the management issue cannot be resolved
     """
     if not SUPPORT_SNAP_INSTALLATION_OVERRIDE:
         log.error("Unavailable feature: overriding 'snap-installation' resource.")
@@ -231,10 +244,10 @@ def _select_snap_installation(resource: CharmResource) -> Path:
                     return snap_installation
     except tarfile.TarError as e:
         log.error("Failed to extract 'snap-installation:'")
-        raise snap_lib.SnapError("Invalid snap-installation resource") from e
+        raise SnapManagementError("Invalid snap-installation resource") from e
 
     log.error("Failed to find a snap file in snap_installation resource")
-    raise snap_lib.SnapError("Failed to find snap_installation manifest")
+    raise SnapManagementError("Failed to find snap_installation manifest")
 
 
 def _parse_management_arguments(resource: CharmResource) -> List[SnapArgument]:
@@ -244,34 +257,88 @@ def _parse_management_arguments(resource: CharmResource) -> List[SnapArgument]:
         resource: The charm resource containing the snap installation manifest
 
     Raises:
-        SnapError: when the management issue cannot be resolved
+        SnapManagementError: when the management issue cannot be resolved
 
     Returns:
         Parsed arguments list for the specific host architecture
     """
     revision = _select_snap_installation(resource)
     if not revision.exists():
-        raise snap_lib.SnapError(f"Failed to find file={revision}")
+        raise SnapManagementError(f"Failed to find file={revision}")
     try:
         body = _yaml_read(revision)
     except yaml.YAMLError as e:
         log.error("Failed to load file=%s, %s", revision, e)
-        raise snap_lib.SnapError(f"Failed to load file={revision}")
+        raise SnapManagementError(f"Failed to load file={revision}")
 
     arch = _local_arch()
 
     if not (isinstance(body, dict) and (arch_spec := body.get(arch))):
         log.warning("Failed to find revision for arch=%s", arch)
-        raise snap_lib.SnapError(f"Failed to find revision for arch={arch}")
+        raise SnapManagementError(f"Failed to find revision for arch={arch}")
 
     try:
         adapter = TypeAdapter(List[SnapArgument])
         args = adapter.validate_python(arch_spec)
     except ValidationError as e:
         log.warning("Failed to validate args=%s (%s)", arch_spec, e)
-        raise snap_lib.SnapError("Failed to validate snap args")
+        raise SnapManagementError("Failed to validate snap args")
 
     return args
+
+
+def _installed_snap(name: str) -> Optional[snap_lib.InstalledInfo]:
+    """Return installed snap info, or None if not installed."""
+    try:
+        return snap_lib.list_one(name)
+    except snap_lib.NotInstalledError:
+        return None
+
+
+def _install_local(
+    filename: Path,
+    classic: bool = False,
+    devmode: bool = False,
+    dangerous: bool = False,
+) -> None:
+    """Install a local snap file."""
+    cmd = ["/usr/bin/snap", "install", str(filename)]
+    if classic:
+        cmd.append("--classic")
+    if devmode:
+        cmd.append("--devmode")
+    if dangerous:
+        cmd.append("--dangerous")
+    try:
+        subprocess.run(cmd, check=True, text=True, capture_output=True)
+    except (subprocess.CalledProcessError, OSError) as e:
+        detail = (
+            e.stderr.strip() if isinstance(e, subprocess.CalledProcessError) and e.stderr else e
+        )
+        raise SnapManagementError(f"Could not install snap {filename}: {detail}") from e
+
+
+def _ensure_store_snap(
+    args: SnapStoreArgument, installed: Optional[snap_lib.InstalledInfo]
+) -> None:
+    """Reconcile a store-backed snap against its manifest arguments."""
+    if args.devmode or args.cohort:
+        raise SnapManagementError(f"Unsupported store snap options for {args.name}")
+    if args.state == SnapState.ABSENT:
+        snap_lib.remove(args.name)
+        return
+    log.info("Ensuring args=%s current=%s", str(args), str(installed))
+    # Preserve classic confinement when a manifest omits it for an already-classic snap.
+    classic = args.classic if args.classic is not None else bool(installed and installed.classic)
+    changed = snap_lib.ensure_installed(
+        args.name,
+        channel=args.channel,
+        revision=args.revision,
+        classic=classic,
+        update=args.state == SnapState.LATEST,
+    )
+    if changed:
+        snap_lib.hold(args.name)
 
 
 def management(charm: K8sCharmProtocol, remove: bool = False) -> None:
@@ -282,44 +349,48 @@ def management(charm: K8sCharmProtocol, remove: bool = False) -> None:
         remove: Whether to remove the snaps instead of installing/updating them
 
     Raises:
-        SnapError: when the management issue cannot be resolved
+        SnapManagementError: when the management issue cannot be resolved
+        charmlibs.snap.Error: when a snapd operation fails
     """
-    cache = snap_lib.SnapCache()
     for args in _parse_management_arguments(charm.snap_installation_resource):
-        which: snap_lib.Snap = cache[args.name]
         if remove:
-            which.ensure(snap_lib.SnapState.Absent)
+            snap_lib.remove(args.name)
             continue
-        if block_refresh(which, args, charm.upgrade.upgrade_granted):
+        installed = _installed_snap(args.name)
+        if block_refresh(installed, args, charm.upgrade.upgrade_granted):
             continue
-        install_args = args.model_dump(exclude_none=True)
         if isinstance(args, SnapFileArgument):
-            if which.revision != "x1":
-                snap_lib.install_local(**install_args)
+            if args.filename is None:
+                raise SnapManagementError(f"Missing filename for snap {args.name}")
+            if installed is None or installed.revision != "x1":
+                _install_local(
+                    filename=args.filename,
+                    classic=bool(args.classic),
+                    devmode=bool(args.devmode),
+                    dangerous=bool(args.dangerous),
+                )
         elif isinstance(args, SnapStoreArgument):
-            log.info("Ensuring args=%s current=%s", str(args), str(which))
-            new_rev = bool(args.revision) and which.revision != args.revision
-            new_channel = bool(args.channel) and which.channel != args.channel
-            new_state = which.state not in (snap_lib.SnapState.Present, snap_lib.SnapState.Latest)
-            if any([new_rev, new_channel, new_state]):
-                which.ensure(**install_args)
-                which.hold()
+            _ensure_store_snap(args, installed)
         else:
-            raise snap_lib.SnapError(f"Unsupported snap argument: {args}")
+            raise SnapManagementError(f"Unsupported snap argument: {args}")
 
 
-def block_refresh(which: snap_lib.Snap, args: SnapArgument, upgrade_granted: bool = False) -> bool:
+def block_refresh(
+    installed: Optional[snap_lib.InstalledInfo],
+    args: SnapArgument,
+    upgrade_granted: bool = False,
+) -> bool:
     """Block snap refreshes if the snap is in a specific state.
 
     Arguments:
-        which: The snap to check
+        installed: The currently installed snap info, or None if not installed
         args: The snap arguments
         upgrade_granted: If the upgrade is granted
 
     Returns:
         bool: True if the snap should be blocked from refreshing
     """
-    if snap_lib.SnapState(which.state) == snap_lib.SnapState.Available:
+    if installed is None:
         log.info("Allowing %s snap installation", args.name)
         return False
     if _overridden_snap_installation().exists():
@@ -329,13 +400,13 @@ def block_refresh(which: snap_lib.Snap, args: SnapArgument, upgrade_granted: boo
         log.info("Allowing %s snap refresh due to upgrade-granted", args.name)
         return False
     if isinstance(args, SnapStoreArgument) and args.revision:
-        if block := which.revision != args.revision:
+        if block := installed.revision != args.revision:
             log.info("Blocking %s snap refresh to revision=%s", args.name, args.revision)
         else:
             log.info("Allowing %s snap refresh to same revision", args.name)
         return block
     if isinstance(args, SnapStoreArgument):
-        if block := which.channel != args.channel:
+        if block := installed.tracking != args.channel:
             log.info("Blocking %s snap refresh to channel=%s", args.name, args.channel)
         else:
             log.info("Allowing %s snap refresh to same channel (%s)", args.name, args.channel)
