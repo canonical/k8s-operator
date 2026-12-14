@@ -517,7 +517,7 @@ name = "exceptiongroup"
 version = "1.3.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "typing-extensions" },
+    { name = "typing-extensions", marker = "python_full_version < '3.11'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/50/79/66800aadf48771f6b62f7eb014e352e5d06856655206165d775e675a02c9/exceptiongroup-1.3.1.tar.gz", hash = "sha256:8b412432c6055b0b7d14c310000ae93352ed6754f70fa8f7c34141f91c4e3219", size = 30371, upload-time = "2025-11-21T23:01:54.787Z" }
 wheels = [
@@ -724,27 +724,27 @@ update = [
 requires-dist = [
     { name = "charm-lib-interface-external-cloud-provider", git = "https://github.com/charmed-kubernetes/charm-lib-interface-external-cloud-provider?rev=e9cadd749ff8e2a6c81fadb0268a8b10e26876be" },
     { name = "charm-lib-node-base", git = "https://github.com/charmed-kubernetes/layer-kubernetes-node-base?subdirectory=ops&rev=3d7b34bd10aa5ef8dfca4f671a6e4757ec6c153a" },
-    { name = "charmlibs-interfaces-tls-certificates" },
-    { name = "charmlibs-snap" },
+    { name = "charmlibs-interfaces-tls-certificates", specifier = ">=1,<2" },
+    { name = "charmlibs-snap", specifier = ">=1,<2" },
     { name = "charms-contextual-status" },
     { name = "charms-reconciler" },
-    { name = "cosl" },
+    { name = "cosl", specifier = ">=1,<2" },
     { name = "cryptography", specifier = ">=44.0.0" },
-    { name = "httpx" },
-    { name = "lightkube" },
-    { name = "loadbalancer-interface" },
-    { name = "ops" },
+    { name = "httpx", specifier = ">=0.28,<1" },
+    { name = "lightkube", specifier = ">=0.18,<1" },
+    { name = "loadbalancer-interface", specifier = ">=1,<2" },
+    { name = "ops", specifier = ">=3,<4" },
     { name = "ops-interface-aws", git = "https://github.com/charmed-kubernetes/interface-aws-integration?subdirectory=ops&rev=main" },
     { name = "ops-interface-azure", git = "https://github.com/charmed-kubernetes/interface-azure-integration?subdirectory=ops&rev=main" },
     { name = "ops-interface-gcp", git = "https://github.com/charmed-kubernetes/interface-gcp-integration?subdirectory=ops&rev=main" },
-    { name = "ops-interface-kube-control" },
+    { name = "ops-interface-kube-control", specifier = ">=0.3,<1" },
     { name = "poetry-core" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-    { name = "tomli" },
-    { name = "tomli-w" },
+    { name = "pydantic", specifier = ">=2,<3" },
+    { name = "pyyaml", specifier = ">=6,<7" },
+    { name = "tomli", specifier = ">=2,<3" },
+    { name = "tomli-w", specifier = ">=1,<2" },
     { name = "typing-extensions" },
-    { name = "websocket-client" },
+    { name = "websocket-client", specifier = ">=1,<2" },
 ]
 
 [package.metadata.requires-dev]
