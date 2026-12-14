@@ -1,13 +1,18 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "baseBranchPatterns": ["main", "/^release\\/.*/"],
+  "baseBranchPatterns": ["main", "/^release-.*/"],
   "enabled": true,
   "labels": ["dependencies"],
   "packageRules": [
     {
       "matchManagers": ["pep621"],
       "groupName": "Python dependencies"
+    },
+    {
+      "matchBaseBranches": ["/^release-.*/"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ],
   "lockFileMaintenance": {
