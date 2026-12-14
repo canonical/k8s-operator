@@ -48,5 +48,5 @@ jobs:
         tox -e integration -- -s -k ${{ matrix.test.name }} --model ${{env.TF_VAR_model}} --no-deploy
     - name: Tmate debugging session (self-hosted)
       if: ${{ failure() && github.event_name == 'pull_request' }}
-      uses: canonical/action-tmate@bda82e73586a62bf621881aab872a527c8a46e2d # main
+      uses: canonical/action-tmate@baddea442daf5926b58746bfb44e2e06afd45401 # main
       timeout-minutes: 10
