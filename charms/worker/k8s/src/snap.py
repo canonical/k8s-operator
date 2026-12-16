@@ -21,7 +21,14 @@ import yaml
 from config.resource import CharmResource
 from literals import SUPPORT_SNAP_INSTALLATION_OVERRIDE
 from protocols import K8sCharmProtocol
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+)
 from typing_extensions import Annotated
 
 # Log messages can be retrieved using juju debug-log
@@ -61,6 +68,16 @@ class SnapManagementError(snap_lib.Error):
     """Raised when snap management or manifest handling fails."""
 
 
+def _validate_snap_name(value: str) -> str:
+    """Reject names snapd cannot address (empty, blank, or multi-segment)."""
+    if not re.match(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$", value):
+        raise ValueError(f"Invalid snap name: {value}")
+    return value
+
+
+SnapName = Annotated[str, AfterValidator(_validate_snap_name)]
+
+
 class SnapFileArgument(BaseModel):
     """Structure to install a snap by file.
 
@@ -74,7 +91,7 @@ class SnapFileArgument(BaseModel):
     """
 
     install_type: Literal["file"] = Field("file", alias="install-type", exclude=True)
-    name: str = Field(exclude=True)
+    name: SnapName = Field(exclude=True)
     filename: Optional[Path] = None
     classic: Optional[bool] = None
     devmode: Optional[bool] = None
@@ -86,17 +103,17 @@ class SnapStoreArgument(BaseModel):
 
     Attributes:
         install_type (str): literal string defining this type
-        name (str): The type of the request.
+        name (str): The name of the snap to reconcile
         state (SnapState): a `SnapState` to reconcile to.
         classic (bool): If it should be installed as a classic snap
-        devmode (bool): If it should be installed as with dev mode enabled
-        channel (bool): the channel to install from
-        cohort (str): the key of a cohort that this snap belongs to
+        channel (str): the channel to install from
         revision (str): the revision of the snap to install
+        devmode (bool): rejected, store installs cannot use devmode
+        cohort (str): rejected, cohorts are not supported
     """
 
     install_type: Literal["store"] = Field("store", alias="install-type", exclude=True)
-    name: str = Field(exclude=True)
+    name: SnapName = Field(exclude=True)
     classic: Optional[bool] = None
     devmode: Optional[bool] = None
     state: Optional[SnapState] = Field(default=SnapState.PRESENT)
@@ -130,7 +147,8 @@ class SnapStoreArgument(BaseModel):
             str: The string representation
         """
         _type = type(self).__name__
-        return f"<{_type}: {self.name}-{self.revision}.{self.channel} -- {self.state}>"
+        state = self.state.value if self.state else None
+        return f"<{_type}: {self.name}-{self.revision}.{self.channel} -- {state}>"
 
 
 SnapArgument = Annotated[
@@ -302,16 +320,17 @@ def _install_local(
     dangerous: bool = False,
 ) -> None:
     """Install a local snap file."""
-    cmd = ["/usr/bin/snap", "install", str(filename)]
+    cmd = ["/usr/bin/snap", "install"]
     if classic:
         cmd.append("--classic")
     if devmode:
         cmd.append("--devmode")
     if dangerous:
         cmd.append("--dangerous")
+    cmd += ["--", str(filename)]
     try:
-        subprocess.run(cmd, check=True, text=True, capture_output=True)
-    except (subprocess.CalledProcessError, OSError) as e:
+        subprocess.run(cmd, check=True, text=True, capture_output=True, timeout=600)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
         detail = (
             e.stderr.strip() if isinstance(e, subprocess.CalledProcessError) and e.stderr else e
         )
@@ -338,6 +357,8 @@ def _ensure_store_snap(
         update=args.state == SnapState.LATEST,
     )
     if changed:
+        # Holds persist across refreshes, so skipping hold() when snapd reports
+        # no change (e.g. a channel switch with no pending revision) is safe.
         snap_lib.hold(args.name)
 
 
@@ -363,9 +384,16 @@ def management(charm: K8sCharmProtocol, remove: bool = False) -> None:
             if args.filename is None:
                 raise SnapManagementError(f"Missing filename for snap {args.name}")
             if installed is None or installed.revision != "x1":
+                # Preserve classic confinement when a manifest omits it for an
+                # already-classic snap, mirroring the store path.
+                classic = (
+                    args.classic
+                    if args.classic is not None
+                    else bool(installed and installed.classic)
+                )
                 _install_local(
                     filename=args.filename,
-                    classic=bool(args.classic),
+                    classic=classic,
                     devmode=bool(args.devmode),
                     dangerous=bool(args.dangerous),
                 )
@@ -407,7 +435,9 @@ def block_refresh(
         return block
     if isinstance(args, SnapStoreArgument):
         if block := installed.tracking != args.channel:
-            log.info("Blocking %s snap refresh to channel=%s", args.name, args.channel)
+            log.info(
+                "Blocking %s snap refresh to channel=%s", args.name, args.channel or "unspecified"
+            )
         else:
             log.info("Allowing %s snap refresh to same channel (%s)", args.name, args.channel)
         return block

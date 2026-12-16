@@ -16,6 +16,7 @@ from unittest import mock
 
 import pytest
 import snap
+from pydantic import ValidationError
 
 
 @pytest.fixture
@@ -343,15 +344,105 @@ def test_install_local(run):
     """Test local snap install passes flags and wraps subprocess failures."""
     snap._install_local(Path("k8s.snap"), classic=True, dangerous=True)
     run.assert_called_once_with(
-        ["/usr/bin/snap", "install", "k8s.snap", "--classic", "--dangerous"],
+        ["/usr/bin/snap", "install", "--classic", "--dangerous", "--", "k8s.snap"],
         check=True,
         text=True,
         capture_output=True,
+        timeout=600,
     )
 
     run.side_effect = subprocess.CalledProcessError(1, ["snap"], stderr="bad snap")
     with pytest.raises(snap.snap_lib.Error, match="bad snap"):
         snap._install_local(Path("k8s.snap"))
+
+
+@mock.patch("snap.subprocess.run")
+def test_install_local_timeout(run):
+    """A wedged snapd install times out and is wrapped as a management error."""
+    run.side_effect = subprocess.TimeoutExpired(cmd=["/usr/bin/snap", "install"], timeout=600)
+    with pytest.raises(snap.SnapManagementError):
+        snap._install_local(Path("k8s.snap"))
+
+
+@mock.patch("snap.subprocess.run")
+def test_install_local_oserror(run):
+    """An OSError from the snap CLI is wrapped as a management error."""
+    run.side_effect = OSError("snapd socket missing")
+    with pytest.raises(snap.SnapManagementError):
+        snap._install_local(Path("k8s.snap"))
+
+
+@pytest.mark.parametrize(
+    "name", ["", "bad/name", "-k8s", "k8s-"], ids=["empty", "multi-segment", "leading", "trailing"]
+)
+@pytest.mark.parametrize("model", [snap.SnapFileArgument, snap.SnapStoreArgument])
+def test_invalid_snap_name_rejected(model, name):
+    """Names snapd cannot address fail manifest validation instead of the hook."""
+    with pytest.raises(ValidationError):
+        model(name=name)
+
+
+@mock.patch("snap.snap_lib.ensure_installed")
+@mock.patch("snap.snap_lib.remove")
+def test_ensure_store_snap_absent_removes(remove, ensure_installed):
+    """An absent desired state removes the snap without touching the store."""
+    snap._ensure_store_snap(snap.SnapStoreArgument(name="k8s", state="absent"), None)
+    remove.assert_called_once_with("k8s")
+    ensure_installed.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{"devmode": True}, {"cohort": "abc"}], ids=["devmode", "cohort"]
+)
+def test_ensure_store_snap_rejects_unsupported_options(kwargs):
+    """Store manifests asking for devmode or cohort fail with a management error."""
+    with pytest.raises(snap.SnapManagementError):
+        snap._ensure_store_snap(snap.SnapStoreArgument(name="k8s", **kwargs), None)
+
+
+@pytest.mark.usefixtures("block_refresh")
+@mock.patch("snap._parse_management_arguments")
+@mock.patch("snap._install_local")
+@mock.patch("snap.snap_lib.list_one")
+def test_management_file_without_filename(list_one, install_local, args, harness):
+    """A file install without a filename fails with a management error."""
+    args.return_value = [snap.SnapFileArgument(name="k8s", filename=None)]
+    list_one.return_value = None
+    with pytest.raises(snap.SnapManagementError, match="Missing filename"):
+        snap.management(harness.charm)
+    install_local.assert_not_called()
+
+
+@pytest.mark.usefixtures("block_refresh")
+@mock.patch("snap._parse_management_arguments")
+@mock.patch("snap._install_local")
+@mock.patch("snap.snap_lib.list_one")
+@pytest.mark.parametrize(
+    "classic, installed, expected",
+    [
+        (None, None, False),
+        (None, _installed_info(revision="123", classic=True), True),
+        (False, _installed_info(revision="123", classic=True), False),
+    ],
+    ids=["not-installed", "preserved", "explicit-off"],
+)
+def test_management_local_preserves_classic(
+    list_one, install_local, args, classic, installed, expected, harness
+):
+    """A local reinstall keeps classic confinement when the manifest omits it."""
+    if installed is None:
+        list_one.side_effect = snap.snap_lib.NotInstalledError(
+            "snap not installed", kind="snap-not-found", value="k8s"
+        )
+    else:
+        list_one.return_value = installed
+    manifest = {"name": "k8s", "filename": Path("k8s.snap")}
+    if classic is not None:
+        manifest["classic"] = classic
+    args.return_value = [snap.SnapFileArgument(**manifest)]
+    snap.management(harness.charm)
+    install_local.assert_called_once()
+    assert install_local.call_args.kwargs["classic"] is expected
 
 
 @pytest.mark.usefixtures("block_refresh")

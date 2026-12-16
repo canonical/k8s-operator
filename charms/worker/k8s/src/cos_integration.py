@@ -121,16 +121,28 @@ class COSIntegration(ops.Object):
                 text=True,
                 stderr=subprocess.PIPE,
                 env={**os.environ, "LC_ALL": "C"},
+                timeout=30,
             )
-        except (subprocess.CalledProcessError, OSError):
-            log.exception("Could not determine whether kube-proxy is enabled.")
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+            detail = (
+                e.stderr.strip()
+                if isinstance(e, subprocess.CalledProcessError) and e.stderr
+                else e
+            )
+            log.warning("Could not determine whether kube-proxy is enabled: %s", detail)
             return True
-        for line in output.splitlines():
+        lines = output.splitlines()
+        # snapd's header is "Service Startup Current Notes"; locate the Startup
+        # column by name instead of assuming its position.
+        header = lines[0].split() if lines else []
+        startup_idx = header.index("Startup") if "Startup" in header else 1
+        for line in lines[1:]:
             parts = line.split()
-            if len(parts) >= 2 and parts[0] == service_name:
-                if parts[1] in ("enabled", "disabled"):
-                    return parts[1] == "enabled"
-                log.warning("Unexpected startup state for %s: %s", service_name, parts[1])
+            if parts and parts[0] == service_name:
+                startup = parts[startup_idx] if len(parts) > startup_idx else None
+                if startup in ("enabled", "disabled"):
+                    return startup == "enabled"
+                log.warning("Unexpected startup state for %s: %s", service_name, startup)
                 return True
         log.warning("The %s snap has no %s service.", SNAP_NAME, KUBE_PROXY_SERVICE)
         return True

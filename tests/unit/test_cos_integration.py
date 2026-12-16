@@ -176,9 +176,13 @@ def test_kube_proxy_not_scraped_when_disabled(cos, control_plane):
             "Service         Startup   Current   Notes\nk8s.kube-proxy  enabled   inactive  -\n",
             True,
         ),
+        (
+            "Service Current Startup Notes\nk8s.kube-proxy inactive disabled -\n",
+            False,
+        ),
         ("Service  Startup  Current  Notes\n", True),
     ],
-    ids=["enabled", "disabled", "enabled-but-crashed", "no-such-service"],
+    ids=["enabled", "disabled", "enabled-but-crashed", "shifted-columns", "no-such-service"],
 )
 def test_kube_proxy_enabled_follows_the_snap_service(cos, output, expected):
     """Only a service snapd reports as disabled turns kube-proxy scraping off."""
@@ -190,9 +194,10 @@ def test_kube_proxy_enabled_follows_the_snap_service(cos, output, expected):
     "error",
     [
         subprocess.CalledProcessError(1, ["/usr/bin/snap", "services", "k8s.kube-proxy"]),
+        subprocess.TimeoutExpired(["/usr/bin/snap", "services", "k8s.kube-proxy"], 30),
         FileNotFoundError(),
     ],
-    ids=["snap-not-installed", "no-snapd"],
+    ids=["snap-not-installed", "timeout", "no-snapd"],
 )
 def test_kube_proxy_assumed_enabled_when_state_is_unknown(cos, error):
     """If the state can't be read, keep scraping rather than silently dropping the job."""
