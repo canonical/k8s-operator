@@ -26,7 +26,7 @@ jobs:
       TF_VAR_csi_integration: ${{ matrix.test.name == 'test_ceph' && '["ceph"]' || '[]'}}
     steps:
     - name: Setup Astral UV
-      uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+      uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
     - name: Install tox with UV
       run: uv tool install tox --with tox-uv
     - name: Setup operator environment
@@ -36,7 +36,7 @@ jobs:
         channel: latest/stable
         juju-channel: 3/stable
     - name: Checking out repo
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         persist-credentials: false
     - name: Setup cluster with terraform
@@ -48,5 +48,5 @@ jobs:
         tox -e integration -- -s -k ${{ matrix.test.name }} --model ${{env.TF_VAR_model}} --no-deploy
     - name: Tmate debugging session (self-hosted)
       if: ${{ failure() && github.event_name == 'pull_request' }}
-      uses: canonical/action-tmate@bda82e73586a62bf621881aab872a527c8a46e2d # main
+      uses: canonical/action-tmate@baddea442daf5926b58746bfb44e2e06afd45401 # main
       timeout-minutes: 10

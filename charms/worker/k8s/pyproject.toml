@@ -7,7 +7,7 @@ requires-python = ">=3.10"
 dependencies = [
     "charm-lib-interface-external-cloud-provider @ git+https://github.com/charmed-kubernetes/charm-lib-interface-external-cloud-provider@e9cadd749ff8e2a6c81fadb0268a8b10e26876be",
     "charm-lib-node-base @ git+https://github.com/charmed-kubernetes/layer-kubernetes-node-base@3d7b34bd10aa5ef8dfca4f671a6e4757ec6c153a#subdirectory=ops",
-    "charmlibs.snap",
+    "charmlibs.snap>=1,<2",
     "charmlibs-interfaces-tls-certificates",
     "charms.contextual-status",
     "charms.reconciler",
@@ -53,7 +53,7 @@ integration = [
     "pytest-jubilant>=2,<3",
     "pytest-sugar",
     "tenacity",
-    "requests <2.34",  # https://github.com/canonical/pylxd/issues/579
+    "requests <2.35",  # https://github.com/canonical/pylxd/issues/579
 ]
 conformance = ["yq"]
 
