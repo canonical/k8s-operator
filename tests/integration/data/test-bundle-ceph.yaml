@@ -13,7 +13,8 @@ applications:
     num_units: 1
   ceph-csi:
     charm: ceph-csi
-    channel: latest/stable
+    # Pinned while ceph-csi latest/stable is broken; return to latest/stable once fixed.
+    channel: 1.36/edge
     options:
       provisioner-replicas: 1
 
