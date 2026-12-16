@@ -6,7 +6,7 @@ terraform {
   required_providers {
     juju = {
       source  = "juju/juju"
-      version = ">= 2.4.1, < 3.0.0"
+      version = ">= 1.5.0, < 3.0.0"
     }
   }
 }
