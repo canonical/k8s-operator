@@ -24,6 +24,8 @@ APPS = ["k8s"]
 pytestmark = [
     pytest.mark.bundle(file="test_registries/test-bundle-docker-registry.yaml", apps_local=APPS),
     pytest.mark.architecture("amd64"),
+    # The docker-registry charm relies on leader-get, removed in Juju 4.
+    pytest.mark.juju_major(3),
 ]
 
 log = logging.getLogger(__name__)
