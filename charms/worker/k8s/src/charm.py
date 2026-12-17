@@ -420,9 +420,7 @@ class K8sCharm(ops.CharmBase):
 
     @on_error(
         ops.BlockedStatus("Failed to install snaps."),
-        snap_lib.SnapError,
-        snap_lib.SnapAPIError,
-        snap_lib.SnapNotFoundError,
+        snap_lib.Error,
     )
     def _install_snaps(self):
         """Install snap packages."""

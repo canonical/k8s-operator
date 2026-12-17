@@ -11,10 +11,10 @@ from __future__ import annotations
 import logging
 from typing import List, Optional, Union
 
+import charmlibs.snap as snap_lib
 import charms.contextual_status as status
 import ops
 import reschedule
-from charmlibs.snap import SnapError
 from charms.data_platform_libs.v0.upgrade import (
     ClusterNotReadyError,
     DataUpgrade,
@@ -224,7 +224,7 @@ class K8sUpgrade(DataUpgrade):
             if self.charm.unit.is_leader():
                 self.on_upgrade_changed(event)
             trigger.cancel()
-        except SnapError:
+        except snap_lib.Error:
             log.exception("Failed to upgrade the snap. Will retry...")
             trigger.create(reschedule.Period(seconds=30))
             return ops.WaitingStatus("Waiting for the snap to be installed.")

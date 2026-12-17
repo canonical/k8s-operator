@@ -5,9 +5,9 @@
 
 import contextlib
 import json
+import subprocess
 from unittest import mock
 
-import charmlibs.snap as snap_lib
 import pytest
 from literals import (
     COS_RELATION,
@@ -162,31 +162,46 @@ def test_kube_proxy_not_scraped_when_disabled(cos, control_plane):
 
 
 @pytest.mark.parametrize(
-    "services, expected",
+    "output, expected",
     [
-        ({"kube-proxy": {"enabled": True, "active": True}}, True),
-        ({"kube-proxy": {"enabled": False, "active": False}}, False),
-        ({"kube-proxy": {"enabled": True, "active": False}}, True),
-        ({}, True),
+        (
+            "Service         Startup   Current   Notes\nk8s.kube-proxy  enabled   active    -\n",
+            True,
+        ),
+        (
+            "Service         Startup   Current   Notes\nk8s.kube-proxy  disabled  inactive  -\n",
+            False,
+        ),
+        (
+            "Service         Startup   Current   Notes\nk8s.kube-proxy  enabled   inactive  -\n",
+            True,
+        ),
+        (
+            "Service Current Startup Notes\nk8s.kube-proxy inactive disabled -\n",
+            False,
+        ),
+        ("Service  Startup  Current  Notes\n", True),
     ],
-    ids=["enabled", "disabled", "enabled-but-crashed", "no-such-service"],
+    ids=["enabled", "disabled", "enabled-but-crashed", "shifted-columns", "no-such-service"],
 )
-def test_kube_proxy_enabled_follows_the_snap_service(cos, services, expected):
+def test_kube_proxy_enabled_follows_the_snap_service(cos, output, expected):
     """Only a service snapd reports as disabled turns kube-proxy scraping off."""
-    cache = mock.MagicMock()
-    cache.__getitem__.return_value.services = services
-    with mock.patch("cos_integration.snap_lib.SnapCache", return_value=cache):
+    with mock.patch("cos_integration.subprocess.check_output", return_value=output):
         assert cos.kube_proxy_enabled() is expected
 
 
 @pytest.mark.parametrize(
     "error",
-    [snap_lib.SnapNotFoundError("k8s"), FileNotFoundError()],
-    ids=["snap-not-installed", "no-snapd"],
+    [
+        subprocess.CalledProcessError(1, ["/usr/bin/snap", "services", "k8s.kube-proxy"]),
+        subprocess.TimeoutExpired(["/usr/bin/snap", "services", "k8s.kube-proxy"], 30),
+        FileNotFoundError(),
+    ],
+    ids=["snap-not-installed", "timeout", "no-snapd"],
 )
 def test_kube_proxy_assumed_enabled_when_state_is_unknown(cos, error):
     """If the state can't be read, keep scraping rather than silently dropping the job."""
-    with mock.patch("cos_integration.snap_lib.SnapCache", side_effect=error):
+    with mock.patch("cos_integration.subprocess.check_output", side_effect=error):
         assert cos.kube_proxy_enabled() is True
 
 

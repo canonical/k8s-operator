@@ -55,21 +55,21 @@ def test_file_args_config_with_file(read_text):
 @mock.patch("pathlib.Path.exists", mock.Mock(return_value=True))
 @mock.patch("pathlib.Path.read_text", mock.Mock(return_value=""))
 @mock.patch("pathlib.Path.write_text")
-@mock.patch("charmlibs.snap.SnapCache")
-def test_file_args_config_ensure_content(snap_cache, write_text):
+@mock.patch("charmlibs.snap.restart")
+def test_file_args_config_ensure_content(snap_restart, write_text):
     """Test the FileArgsConfig class with a file."""
     config = FileArgsConfig()
     config.extra_node_kubelet_args = {"--some-arg": "value"}
     config.ensure()
-    snap_cache()["k8s"].restart.assert_called_once_with(["kubelet"])
+    snap_restart.assert_called_once_with("k8s", ["kubelet"])
     write_text.assert_called_once_with('--some-arg="value"\n')
 
 
 @mock.patch("pathlib.Path.exists", mock.Mock(return_value=True))
 @mock.patch("pathlib.Path.read_text", mock.Mock(return_value='--remove-arg="bar"\n'))
 @mock.patch("pathlib.Path.write_text")
-@mock.patch("charmlibs.snap.SnapCache")
-def test_file_args_config_ensure_content_removal(snap_cache, write_text: mock.MagicMock):
+@mock.patch("charmlibs.snap.restart")
+def test_file_args_config_ensure_content_removal(snap_restart, write_text: mock.MagicMock):
     """Test the FileArgsConfig class with a file."""
     config = FileArgsConfig()
     config.extra_node_kubelet_args = {
@@ -78,5 +78,5 @@ def test_file_args_config_ensure_content_removal(snap_cache, write_text: mock.Ma
         "--alpha": "true",
     }
     config.ensure()
-    snap_cache()["k8s"].restart.assert_called_once_with(["kubelet"])
+    snap_restart.assert_called_once_with("k8s", ["kubelet"])
     write_text.assert_called_once_with('--alpha="true"\n--some-arg="value"\n')
