@@ -75,7 +75,7 @@ def download_and_process_rule_files(temp_dir: Path):
         temp_file = temp_dir / file
         try:
             logging.info("Downloading %s", source_url)
-            with urlopen(source_url) as response:  # nosec
+            with urlopen(source_url) as response:  # noqa: S310
                 process_rule_file(response, temp_file, source_url)
         except URLError as e:
             logging.error("Error fetching dashboard data: %s", e)

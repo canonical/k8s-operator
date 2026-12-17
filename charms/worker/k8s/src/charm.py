@@ -100,6 +100,7 @@ from literals import (
 from loadbalancer_interface import LBProvider
 from ops.interface_kube_control import KubeControlProvides
 from pki import get_certificate_sans
+from protocols import K8sCharmProtocol
 from pydantic import SecretStr
 from snap import management as snap_management
 from snap import version as snap_version
@@ -152,7 +153,7 @@ class NodeRemovalPendingError(ReconcilerError):
     """Raised when departed nodes aren't confirmed removed from the cluster yet."""
 
 
-class K8sCharm(ops.CharmBase):
+class K8sCharm(K8sCharmProtocol):
     """A charm for managing a K8s cluster via the k8s snap.
 
     Attrs:
@@ -185,13 +186,13 @@ class K8sCharm(ops.CharmBase):
             cluster_inspector=self.cluster_inspector,
             relation_name="upgrade",
             substrate="vm",
-            dependency_model=K8sDependenciesModel(**DEPENDENCIES),
+            dependency_model=K8sDependenciesModel(**DEPENDENCIES),  # ty: ignore[invalid-argument-type]
         )
         self.cos = COSIntegration(self)
         self.distributor = TokenDistributor(self, self.get_node_name(), self.api_manager)
         self.collector = TokenCollector(self, self.get_node_name())
         self.labeller = LabelMaker(
-            self,
+            self,  # ty: ignore[invalid-argument-type]
             kubeconfig_path=self.kubeconfig,
             kubectl=KUBECTL_PATH,
             user_label_key="node-labels",

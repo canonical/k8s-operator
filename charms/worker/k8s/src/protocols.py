@@ -4,7 +4,7 @@
 """Protocol definitions module."""
 
 from pathlib import Path
-from typing import Dict, FrozenSet, List, Tuple
+from typing import Dict, FrozenSet, List, Protocol, Tuple
 
 import ops
 from charms.interface_external_cloud_provider import ExternalCloudProvider
@@ -15,14 +15,21 @@ from k8sd_api_manager import K8sdAPIManager
 from ops.interface_kube_control import KubeControlProvides
 
 
-class CanUpgrade:
+class CanUpgrade(Protocol):
     """Protocol for upgrade functionality in K8sCharm.
 
     Attributes:
         upgrade_granted (bool): Indicates if the upgrade has been granted.
     """
 
-    upgrade_granted: bool
+    @property
+    def upgrade_granted(self) -> bool:
+        """Check if the upgrade has been granted."""
+        ...
+
+    def handler(self, event: ops.EventBase) -> None:
+        """Handle upgrade events."""
+        ...
 
 
 class K8sCharmProtocol(ops.CharmBase):
@@ -42,14 +49,26 @@ class K8sCharmProtocol(ops.CharmBase):
     api_manager: K8sdAPIManager
     cluster_inspector: ClusterInspector
     kube_control: KubeControlProvides
-    kubeconfig: Path
     xcp: ExternalCloudProvider
     snap_installation_resource: CharmResource
     reconciler: Reconciler
-    lead_control_plane: bool
     upgrade: CanUpgrade
-    is_control_plane: bool
     is_worker: bool
+
+    @property
+    def kubeconfig(self) -> Path:
+        """Return the kubeconfig path."""
+        raise NotImplementedError
+
+    @property
+    def lead_control_plane(self) -> bool:
+        """Return whether the charm is the lead control plane."""
+        raise NotImplementedError
+
+    @property
+    def is_control_plane(self) -> bool:
+        """Return whether the charm is a control plane."""
+        raise NotImplementedError
 
     def get_cluster_name(self) -> str:
         """Get the cluster name.

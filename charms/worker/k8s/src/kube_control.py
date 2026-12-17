@@ -74,6 +74,8 @@ def configure(charm: K8sCharmProtocol):
     _share_labels_and_taints(charm)
 
     for request in charm.kube_control.auth_requests:
+        if not request.user or not request.group:
+            continue
         log.info("Signing kube-control request for '%s 'in '%s'", request.user, request.group)
         client_token = charm.api_manager.request_auth_token(
             username=request.user, groups=[request.group]

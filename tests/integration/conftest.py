@@ -25,6 +25,10 @@ from kubernetes.client import ApiClient, Configuration, CoreV1Api
 from literals import DEFAULT_SNAP_INSTALLATION, ONE_MIN
 
 log = logging.getLogger(__name__)
+CRASH_DUMP_ADDONS = Path(__file__).parent / "data" / "crash_dump_addons" / "k8s-inspect.yaml"
+CRASH_DUMP_ARGS = shlex.join(
+    ["-j", "snap.k8s.*", "--as-root", "--addons-file", str(CRASH_DUMP_ADDONS), "-a", "k8s-inspect"]
+)
 
 
 def _addoption_if_absent(parser: pytest.Parser, *args, **kwargs) -> None:
@@ -125,32 +129,21 @@ def pytest_addoption(parser: pytest.Parser):
     )
     _addoption_if_absent(
         parser,
-        "--keep-models",
-        action="store_true",
-        default=False,
-        help="Keep the models created by the tests (maps to --no-juju-teardown)",
-    )
-    _addoption_if_absent(
-        parser,
         "--crash-dump-args",
         action="store",
-        default="",
-        help="Extra arguments passed to juju-crashdump when a test fails",
+        default=CRASH_DUMP_ARGS,
+        help="Arguments passed to juju-crashdump when a test fails",
     )
 
 
 def pytest_configure(config: pytest.Config):
-    """Validate option combinations and honour the --keep-models compatibility flag.
+    """Validate option combinations.
 
     Args:
         config: The pytest config object.
     """
     if config.getoption("--no-deploy") and config.getoption("--model") is None:
         raise pytest.UsageError("must specify --model when using --no-deploy")
-    if config.getoption("--keep-models"):
-        # operator-workflows always passes --keep-models. pytest-jubilant spells the same
-        # intent --no-juju-teardown.
-        config.option.no_juju_teardown = True
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: List[pytest.Item]):

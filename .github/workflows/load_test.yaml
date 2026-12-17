@@ -4,23 +4,22 @@ on:
   schedule:
     - cron: "0 12 * * 0"
 
+permissions:
+  contents: read
+
 jobs:
-  charmcraft-channel:
-    runs-on: ubuntu-26.04
-    outputs:
-      channel: ${{ steps.charmcraft.outputs.channel }}
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        persist-credentials: false
-    - id: charmcraft
-      run: echo "channel=$(cat .charmcraft-channel)" >> $GITHUB_OUTPUT
+  pack:
+    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
+    with:
+      charm-paths: '["charms/worker/k8s", "charms/worker"]'
+      arches: '[{"id": "amd64", "runs-on": "ubuntu-24.04"}]'
 
   load-tests:
-    uses: canonical/operator-workflows/.github/workflows/integration_test.yaml@9d15b03256c647ab80fccffbb376cc1f8fbd4845 # main
-    needs: [charmcraft-channel]
-    secrets: inherit
+    needs: [pack]
+    uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
     with:
-      provider: lxd
-      charmcraft-channel: ${{ needs.charmcraft-channel.outputs.channel }}
-      juju-channel: 3/stable
+      matrix: >-
+        [{"name": "load-tests", "arch": "amd64",
+          "runs-on": ["self-hosted", "linux", "AMD64", "noble", "xlarge"],
+          "pytest-args": "tests/integration"}]
+      pytest-args: -v -s --tb=native --exitfirst --log-cli-level=INFO --juju-dump-logs=juju-logs
