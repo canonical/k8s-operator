@@ -126,7 +126,7 @@ jobs:
 
     - name: Create pull request
       id: create-pull-request
-      uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+      uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
       if: ${{ github.event_name == 'schedule' && (steps.assemble-revisions.outputs.revisions != '[]') }}
       with:
         commit-message: 'chore(release-${{ env.TRACK }}): update k8s snap revisions'
