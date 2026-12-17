@@ -6,64 +6,59 @@ on:
     branches:
       - main
       - release-*
+    paths-ignore:
+      - "**.md"
+  # Dry run on pull requests that change this workflow: pack and select the charms, upload nothing.
+  pull_request:
+    paths:
+      - .github/workflows/publish-charms.yaml
+
+# Runs on one branch don't overlap, and a newer push replaces a pending run. A manual re-run
+# of an older run still releases its charms over newer ones.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
   configure-channel:
-    runs-on: ubuntu-latest
+    name: Determine channel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
-      track: ${{ steps.channel.outputs.track }}
-      risk: ${{ steps.channel.outputs.risk }}
+      channel: ${{ steps.channel.outputs.channel }}
     steps:
-      - name: Determine Channel
+      - name: Determine channel
         id: channel
         env:
-          BRANCH: ${{ github.base_ref || github.ref }}
+          BRANCH: ${{ github.base_ref || github.ref_name }}
         run: |
-          BRANCH=${BRANCH#refs/heads/}  # strip off refs/heads/ if it exists
-          if [[ "${BRANCH}" == "main" ]]; then
-            echo "track=latest" >> "$GITHUB_OUTPUT"
-            echo "risk=edge" >> "$GITHUB_OUTPUT"
-          elif [[ "${BRANCH}" =~ ^release-[0-9]+\.[0-9]+$ ]]; then
-            echo "track=${BRANCH:8}" >> "$GITHUB_OUTPUT"
-            echo "risk=beta" >> "$GITHUB_OUTPUT"
+          if [[ "$BRANCH" == main ]]; then
+            channel=latest/edge
+          elif [[ "$BRANCH" =~ ^release-([0-9]+\.[0-9]+)$ ]]; then
+            channel="${BASH_REMATCH[1]}/beta"
           else
-            echo "::error Failed to determine track/risk from branch ${BRANCH}"
+            echo "::error::No Charmhub channel for branch ${BRANCH}"
             exit 1
           fi
-  charmcraft-channel:
-    runs-on: ubuntu-latest
-    outputs:
-      channel: ${{ steps.charmcraft.outputs.channel }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Read charmcraft version file
-        id: charmcraft
-        run: echo "channel=$(cat .charmcraft-channel)" >> $GITHUB_OUTPUT
-  publish-to-edge:
-    needs: [configure-channel, charmcraft-channel]
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+  pack:
+    needs: configure-channel
     permissions:
-      contents: write
-    concurrency:
-      group: publish-charm-${{ github.ref }}-${{ matrix.charm.tagPrefix }}-${{ matrix.arch }}
-      cancel-in-progress: false
-    uses: canonical/operator-workflows/.github/workflows/publish_charm.yaml@9d15b03256c647ab80fccffbb376cc1f8fbd4845 # main
-    strategy:
-      fail-fast: false
-      matrix:
-        charm:
-        - { path: ./charms/worker/k8s/, tagPrefix: k8s }
-        - { path: ./charms/worker/,     tagPrefix: k8s-worker }
-        arch:
-        - amd64
-        - arm64
-    secrets: inherit
+      contents: read # checkout
+    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@4dc2532e83b1ab52b27d07b7bcc5db3c0c4cd235 # KU-7137/charm-publish
     with:
-      channel: ${{needs.configure-channel.outputs.track}}/${{needs.configure-channel.outputs.risk}}
-      charmcraft-channel: ${{ needs.charmcraft-channel.outputs.channel }}
-      identifier: ${{matrix.arch}}
-      publish-libs: false
-      publish-docs: false
-      tag-prefix: ${{ matrix.charm.tagPrefix }}
-      working-directory: ${{ matrix.charm.path }}
+      charm-paths: '["charms/worker/k8s", "charms/worker"]'
+  # Publishes only when every charm packed on every architecture, so a channel never mixes commits.
+  publish:
+    needs: [configure-channel, pack]
+    permissions:
+      contents: write # upload-charm tags the commit with every uploaded revision
+    uses: canonical/k8s-workflows/.github/workflows/charm-publish.yaml@4dc2532e83b1ab52b27d07b7bcc5db3c0c4cd235 # KU-7137/charm-publish
+    secrets:
+      CHARMHUB_TOKEN: ${{ github.event_name != 'pull_request' && secrets.CHARMHUB_TOKEN || '' }}
+    with:
+      charm-paths: '["charms/worker/k8s", "charms/worker"]'
+      channel: ${{ needs.configure-channel.outputs.channel }}
+      dry-run: ${{ github.event_name == 'pull_request' }}

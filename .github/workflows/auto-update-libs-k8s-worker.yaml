@@ -3,25 +3,20 @@ name: Auto-update K8s charm libraries
 on:
   schedule:
     - cron: "0 1 * * *"
+  workflow_dispatch:
+  # Dry run on pull requests that change this workflow: fetch and list the changes, open no PR.
+  pull_request:
+    paths:
+      - .github/workflows/auto-update-libs-k8s-worker.yaml
+
+permissions: {}
 
 jobs:
-  charmcraft-channel:
-    runs-on: ubuntu-26.04
-    outputs:
-      channel: ${{ steps.charmcraft.outputs.channel }}
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        persist-credentials: false
-    - id: charmcraft
-      run: echo "channel=$(cat .charmcraft-channel)" >> $GITHUB_OUTPUT
   auto-update-libs:
-    needs: [charmcraft-channel]
     permissions:
-      contents: write
-      pull-requests: write
-    uses: canonical/operator-workflows/.github/workflows/auto_update_charm_libs.yaml@9d15b03256c647ab80fccffbb376cc1f8fbd4845 # main
-    secrets: inherit
+      contents: write # create-pull-request pushes the branch through the API
+      pull-requests: write # create-pull-request opens or updates the pull request
+    uses: canonical/k8s-workflows/.github/workflows/charm-update-libs.yaml@4dc2532e83b1ab52b27d07b7bcc5db3c0c4cd235 # KU-7137/charm-publish
     with:
-      working-directory:  ./charms/worker/k8s
-      charmcraft-channel: ${{ needs.charmcraft-channel.outputs.channel }}
+      charm-path: charms/worker/k8s
+      dry-run: ${{ github.event_name == 'pull_request' }}
