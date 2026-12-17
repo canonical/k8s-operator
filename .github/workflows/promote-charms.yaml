@@ -25,72 +25,60 @@ on:
         - candidate
         - stable
 
+# One promote at a time per branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
 jobs:
-  charmcraft-channel:
-    runs-on: ubuntu-latest
+  configure:
+    name: Determine channels
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
-      channel: ${{ steps.charmcraft.outputs.channel }}
+      from: ${{ steps.channels.outputs.from }}
+      to: ${{ steps.channels.outputs.to }}
+      charm-paths: ${{ steps.channels.outputs.charm-paths }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Read charmcraft version file
-        id: charmcraft
-        run: echo "channel=$(cat .charmcraft-channel)" >> $GITHUB_OUTPUT
-  configure-track:
-    runs-on: ubuntu-latest
-    outputs:
-      track: ${{ steps.channel.outputs.track }}
-    steps:
-      - name: Determine Channel
-        id: channel
+      - name: Determine channels
+        id: channels
         env:
-          BRANCH: ${{ github.base_ref || github.ref }}
-          GITHUB_EVENT_INPUTS_ORIGIN_RISK: ${{github.event.inputs.origin-risk}}
-          GITHUB_EVENT_INPUTS_DESTINATION_RISK: ${{github.event.inputs.destination-risk}}
+          BRANCH: ${{ github.ref_name }}
+          CHARM: ${{ inputs.charm }}
+          ORIGIN: ${{ inputs.origin-risk }}
+          DESTINATION: ${{ inputs.destination-risk }}
         run: |
-          BRANCH=${BRANCH#refs/heads/}  # strip off refs/heads/ if it exists
-          if [[ "${BRANCH}" == "main" ]]; then
-            echo "track=latest" >> "$GITHUB_OUTPUT"
-          elif [[ "${BRANCH}" =~ ^release-[0-9]+\.[0-9]+$ ]]; then
-            echo "track=${BRANCH:8}" >> "$GITHUB_OUTPUT"
+          if [[ "$BRANCH" == main ]]; then
+            track=latest
+          elif [[ "$BRANCH" =~ ^release-([0-9]+\.[0-9]+)$ ]]; then
+            track="${BASH_REMATCH[1]}"
           else
-            echo "::error Failed to determine track from branch ${BRANCH}"
+            echo "::error::No Charmhub track for branch ${BRANCH}"
             exit 1
           fi
-          echo "Promote from $track/${GITHUB_EVENT_INPUTS_ORIGIN_RISK} to $track/${GITHUB_EVENT_INPUTS_DESTINATION_RISK}"
-  select-charms:
-    runs-on: ubuntu-latest
-    outputs:
-      charms: ${{ steps.charms.outputs.charms }}
-    steps:
-      - name: Determine Charms
-        id: charms
-        env:
-          CHOICE: ${{ inputs.charm }}
-        run: |
-          echo "Determines which charms were chosen from $CHOICE"
-          if [[ "${CHOICE}" == "all" ]]; then
-            echo 'charms=[{"name": "k8s-worker", "path": "charms/worker"}, {"name": "k8s", "path": "charms/worker/k8s"}]' >> "$GITHUB_OUTPUT"
-          elif [[ "${CHOICE}" == "k8s" ]]; then
-            echo 'charms=[{"name": "k8s", "path": "charms/worker/k8s"}]' >> "$GITHUB_OUTPUT"
-          else
-            echo 'charms=[{"name": "k8s-worker", "path": "charms/worker"}]' >> "$GITHUB_OUTPUT"
-          fi
-  promote-charm:
-    needs: [charmcraft-channel, configure-track, select-charms]
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        charm: ${{ fromJson(needs.select-charms.outputs.charms) }}
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        persist-credentials: false
-    - uses: canonical/charming-actions/promote-charm@1753e0803f70445132e92acd45c905aba6473225 # 2.7.0
-      with:
-        credentials: ${{ secrets.CHARMHUB_TOKEN }}
-        charm-path: ${{ matrix.charm.path }}
-        charmcraft-channel: ${{ needs.charmcraft-channel.outputs.channel }}
-        destination-channel: ${{needs.configure-track.outputs.track}}/${{ inputs.destination-risk }}
-        origin-channel: ${{needs.configure-track.outputs.track}}/${{ inputs.origin-risk }}
+          # k8s first, so workers are never newer than the control plane.
+          case "$CHARM" in
+            all) paths='["charms/worker/k8s", "charms/worker"]' ;;
+            k8s) paths='["charms/worker/k8s"]' ;;
+            k8s-worker) paths='["charms/worker"]' ;;
+          esac
+          {
+            echo "from=$track/$ORIGIN"
+            echo "to=$track/$DESTINATION"
+            echo "charm-paths=$paths"
+          } >> "$GITHUB_OUTPUT"
+  # Promotes only if the origin serves one commit on every platform of the chosen charms, and
+  # the destination doesn't already serve a newer one; then verifies the destination.
+  promote:
+    needs: configure
+    permissions:
+      contents: read # charm-promote.yaml reads charmcraft.yaml and compares commits
+    uses: canonical/k8s-workflows/.github/workflows/charm-promote.yaml@cf1a05ba56d6fb6521a8249c993889da1828305d # KU-7137/charm-publish
+    secrets:
+      CHARMHUB_TOKEN: ${{ secrets.CHARMHUB_TOKEN }}
+    with:
+      charm-paths: ${{ needs.configure.outputs.charm-paths }}
+      from-channel: ${{ needs.configure.outputs.from }}
+      to-channel: ${{ needs.configure.outputs.to }}

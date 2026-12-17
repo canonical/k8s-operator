@@ -13,8 +13,8 @@ on:
     paths:
       - .github/workflows/publish-charms.yaml
 
-# Runs on one branch don't overlap, and a newer push replaces a pending run. A manual re-run
-# of an older run still releases its charms over newer ones.
+# Runs on one branch don't overlap: charm-publish.yaml shares <channel>/staging between runs.
+# A newer push replaces a pending run, and a run never releases over a newer commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -47,15 +47,16 @@ jobs:
     needs: configure-channel
     permissions:
       contents: read # checkout
-    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@4dc2532e83b1ab52b27d07b7bcc5db3c0c4cd235 # KU-7137/charm-publish
+    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@cf1a05ba56d6fb6521a8249c993889da1828305d # KU-7137/charm-publish
     with:
       charm-paths: '["charms/worker/k8s", "charms/worker"]'
-  # Publishes only when every charm packed on every architecture, so a channel never mixes commits.
+  # Uploads to <channel>/staging, then promotes both charms only if staging holds this commit on
+  # every platform; k8s is promoted before k8s-worker.
   publish:
     needs: [configure-channel, pack]
     permissions:
-      contents: write # upload-charm tags the commit with every uploaded revision
-    uses: canonical/k8s-workflows/.github/workflows/charm-publish.yaml@4dc2532e83b1ab52b27d07b7bcc5db3c0c4cd235 # KU-7137/charm-publish
+      contents: write # upload-charm creates a GitHub release for every uploaded revision
+    uses: canonical/k8s-workflows/.github/workflows/charm-publish.yaml@cf1a05ba56d6fb6521a8249c993889da1828305d # KU-7137/charm-publish
     secrets:
       CHARMHUB_TOKEN: ${{ github.event_name != 'pull_request' && secrets.CHARMHUB_TOKEN || '' }}
     with:
