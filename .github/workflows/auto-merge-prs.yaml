@@ -10,7 +10,7 @@ on:
 jobs:
   auto-merge-successful-prs:
     name: Auto-merge K8s charm PRs
-    uses: canonical/k8s-workflows/.github/workflows/auto-merge-successful-prs.yaml@03b536d75aebd6b3701178b978532b6fcbccf9c1 # main
+    uses: canonical/k8s-workflows/.github/workflows/auto-merge-successful-prs.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
     secrets: inherit
     with:
       approve-msg: "Approved for merge by 'auto-merge-prs' action"
