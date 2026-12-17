@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   charm-ci:
-    uses: canonical/k8s-workflows/.github/workflows/charm-ci.yaml@KU-7137/charm-ci-workflow
+    uses: canonical/k8s-workflows/.github/workflows/charm-ci.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
     with:
       python-versions: '["3.12", "3.14"]'
       lint-paths: "charms/worker/k8s tests"

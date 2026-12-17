@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   pack:
-    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@KU-7137/charm-ci-workflow
+    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
     with:
       charm-paths: '["charms/worker/k8s", "charms/worker"]'
 
@@ -56,7 +56,7 @@ jobs:
 
   integration-tests:
     needs: [pack, select-tests]
-    uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@KU-7137/charm-ci-workflow
+    uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
     with:
       matrix: ${{ needs.select-tests.outputs.matrix }}
       pytest-args: -v -s --tb=native --exitfirst --log-cli-level=INFO --juju-dump-logs=juju-logs

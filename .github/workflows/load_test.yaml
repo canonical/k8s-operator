@@ -9,14 +9,14 @@ permissions:
 
 jobs:
   pack:
-    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@KU-7137/charm-ci-workflow
+    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
     with:
       charm-paths: '["charms/worker/k8s", "charms/worker"]'
       arches: '[{"id": "amd64", "runs-on": "ubuntu-24.04"}]'
 
   load-tests:
     needs: [pack]
-    uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@KU-7137/charm-ci-workflow
+    uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
     with:
       matrix: >-
         [{"name": "load-tests", "arch": "amd64",
