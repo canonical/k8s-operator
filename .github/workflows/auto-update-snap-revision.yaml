@@ -34,6 +34,9 @@ jobs:
     strategy:
       matrix:
         branch: ${{ fromJSON(needs.stable-branches.outputs.branches) }}
+    concurrency:
+      group: auto-update-snap-revision-${{ github.event_name }}-${{ github.ref }}-${{ matrix.branch }}
+      cancel-in-progress: false
     steps:
     - name: Prepare Track
       run: |-
@@ -43,13 +46,13 @@ jobs:
         MATRIX_BRANCH: ${{matrix.branch}}
 
     - name: Checkout ${{ matrix.branch }}
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         ref: ${{ matrix.branch }}
         persist-credentials: false
 
     - name: Fetch update-snap-revision.py into a separate path
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: ${{ github.repository }}
         path: update-scripts
@@ -64,9 +67,9 @@ jobs:
         cp update-scripts/.github/workflows/update-snap-revision.py .github/workflows/update-snap-revision.py
 
     - name: Set up Python
-      uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
       with:
-        python-version: '3.14'
+        python-version: '3.15'
 
     - run: "pip install pyyaml"
     - name: Update amd64 Revision
@@ -122,7 +125,8 @@ jobs:
         STEPS_UPDATE_AMD64_REVISION_OUTPUTS_COMMIT_SHA: ${{ steps.update-amd64-revision.outputs.commit_sha }}
 
     - name: Create pull request
-      uses: peter-evans/create-pull-request@c0f553fe549906ede9cf27b5156039d195d2ece0 # v8
+      id: create-pull-request
+      uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
       if: ${{ github.event_name == 'schedule' && (steps.assemble-revisions.outputs.revisions != '[]') }}
       with:
         commit-message: 'chore(release-${{ env.TRACK }}): update k8s snap revisions'
@@ -151,3 +155,29 @@ jobs:
         token: ${{ secrets.REPO_ACCESS_TOKEN }}
         add-paths: |
           charms/worker/k8s/templates/*.yaml
+
+    - name: Close superseded pull requests
+      if: ${{ github.event_name == 'schedule' && steps.assemble-revisions.outputs.revisions != '[]' && steps.create-pull-request.outputs.pull-request-number != '' }}
+      run: |-
+        set -euo pipefail
+        OLD_PRS=$(
+          gh api --paginate \
+            -X GET "repos/${GITHUB_REPOSITORY}/pulls" \
+            -f state=open \
+            -f base="${BASE_BRANCH}" \
+            -F per_page=100 |
+            jq -s -r \
+              --arg prefix "revision-update-job/${TRACK}/" \
+              --arg new_pr "${NEW_PR_NUMBER}" \
+              '($new_pr | tonumber) as $new | [.[][] | select(.number != $new and .head.repo != null and .head.repo.id == .base.repo.id and (.head.ref | startswith($prefix))) | .number] | unique[]'
+        )
+        while IFS= read -r pr; do
+          [[ -n "${pr}" ]] || continue
+          gh pr comment "${pr}" --repo "${GITHUB_REPOSITORY}" --body "Superseded by #${NEW_PR_NUMBER}."
+          gh pr close "${pr}" --repo "${GITHUB_REPOSITORY}"
+        done <<< "${OLD_PRS}"
+      env:
+        GH_TOKEN: ${{ secrets.REPO_ACCESS_TOKEN }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+        BASE_BRANCH: ${{ matrix.branch }}
+        NEW_PR_NUMBER: ${{ steps.create-pull-request.outputs.pull-request-number }}

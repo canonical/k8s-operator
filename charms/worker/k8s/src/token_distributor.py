@@ -453,8 +453,9 @@ class TokenCollector:
         elif not (cluster_name := relation.data[self.charm.unit].get(CLUSTER_JOINED)):
             # this unit is not joined
             cluster_name = self.cluster_name(relation, False)
-            relation.data[self.charm.unit][CLUSTER_JOINED] = cluster_name
-            _set_token_failure(relation, self.charm.unit, None)
+            if cluster_name:
+                relation.data[self.charm.unit][CLUSTER_JOINED] = cluster_name
+                _set_token_failure(relation, self.charm.unit, None)
         return cluster_name or ""
 
     @contextlib.contextmanager
@@ -686,7 +687,28 @@ class TokenDistributor:
                 unit.name,
                 node,
             )
-            token = tokenizer.create(node, token_type)
+            try:
+                token = tokenizer.create(node, token_type)
+            except InvalidResponseError as e:
+                if (
+                    token_strategy == TokenStrategy.CLUSTER
+                    and e.code == 500
+                    and "already part of the cluster" in str(e)
+                ):
+                    # Stale token-failure retry racing an already-joined node;
+                    # treat as joined instead of crashing (mirrors #754's 521 handling).
+                    log.info(
+                        "%s unit=%s:%s (%s) is already part of the cluster, treating as joined",
+                        token_type.name.title(),
+                        relation.name,
+                        unit.name,
+                        node,
+                    )
+                    self.update_node(relation, unit, f"joined-{node}")
+                    if tokenizer.revoke_on_join:
+                        tokenizer.revoke(relation, self.charm, unit)
+                    continue
+                raise
             if not secret:
                 content = TokenContent(token=token, revision=0)
                 secret = relation.app.add_secret(content.model_dump())

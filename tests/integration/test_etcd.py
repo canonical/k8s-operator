@@ -33,7 +33,7 @@ def _etcd_servers(status: jubilant.Status) -> set:
 
 
 def _k8s_status(k8s_cluster: jubilant.Juju) -> dict:
-    """Return the parsed output of ``k8s status`` on the first k8s unit.
+    """Return the parsed output of ``k8s status --wait-ready`` on the first k8s unit.
 
     Args:
         k8s_cluster: Jubilant Juju instance with the cluster deployed.
@@ -42,7 +42,11 @@ def _k8s_status(k8s_cluster: jubilant.Juju) -> dict:
         The parsed ``k8s status`` output.
     """
     unit = unit_names(k8s_cluster, "k8s")[0]
-    return json.loads(k8s_cluster.exec("k8s status --output-format json", unit=unit).stdout)
+    # Wait for apiserver readiness; Go omits "ready" from JSON when false.
+    output = k8s_cluster.exec(
+        "k8s status --wait-ready --timeout 5m --output-format json", unit=unit
+    ).stdout
+    return json.loads(output)
 
 
 def test_nodes_ready(k8s_cluster: jubilant.Juju):
@@ -60,7 +64,7 @@ def test_etcd_datastore(k8s_cluster: jubilant.Juju):
     expected = f"https://{address}:{unit_port(status, 'etcd', etcd_unit)}"
 
     k8s_status = _k8s_status(k8s_cluster)
-    assert k8s_status["ready"], "Cluster isn't ready"
+    assert k8s_status.get("ready"), f"Cluster isn't ready: {k8s_status}"
     assert k8s_status["datastore"]["type"] == "external", "Not bootstrapped against etcd"
     assert expected in k8s_status["datastore"]["servers"]
 
@@ -75,6 +79,6 @@ def test_update_etcd_cluster(k8s_cluster: jubilant.Juju, timeout: int):
     expected_servers = _etcd_servers(k8s_cluster.status())
 
     k8s_status = _k8s_status(k8s_cluster)
-    assert k8s_status["ready"], "Cluster isn't ready"
+    assert k8s_status.get("ready"), f"Cluster isn't ready: {k8s_status}"
     assert k8s_status["datastore"]["type"] == "external", "Not bootstrapped against etcd"
     assert set(k8s_status["datastore"]["servers"]) == expected_servers

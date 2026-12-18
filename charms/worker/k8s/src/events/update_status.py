@@ -18,9 +18,8 @@ import reschedule
 from config.bootstrap import Controller as BootstrapController
 from inspector import ClusterInspector
 from k8s.node import Status, ready
-from protocols import K8sCharmProtocol
+from protocols import CanUpgrade, K8sCharmProtocol
 from snap import version as snap_version
-from upgrade import K8sUpgrade
 
 # Log messages can be retrieved using juju debug-log
 log = logging.getLogger(__name__)
@@ -71,7 +70,7 @@ class Handler(ops.Object):
     """
 
     def __init__(
-        self, charm: K8sCharmProtocol, bootstrap: BootstrapController, upgrade: K8sUpgrade
+        self, charm: K8sCharmProtocol, bootstrap: BootstrapController, upgrade: CanUpgrade
     ):
         """Initialize the UpdateStatusEvent.
 
