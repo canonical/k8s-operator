@@ -16,7 +16,7 @@ jobs:
     permissions:
       contents: write # create-pull-request pushes the branch through the API
       pull-requests: write # create-pull-request opens or updates the pull request
-    uses: canonical/k8s-workflows/.github/workflows/charm-update-libs.yaml@b03108b067deb4d1c3ce457170eeefe017040b33 # KU-7137/charm-publish
+    uses: canonical/k8s-workflows/.github/workflows/charm-update-libs.yaml@6ec884d9f5d26e7360869f7a194d09f5bdf9efd3 # main
     with:
       charm-path: charms/worker/k8s
       dry-run: ${{ github.event_name == 'pull_request' }}

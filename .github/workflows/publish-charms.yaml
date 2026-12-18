@@ -47,7 +47,7 @@ jobs:
     needs: configure-channel
     permissions:
       contents: read # checkout
-    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@b03108b067deb4d1c3ce457170eeefe017040b33 # KU-7137/charm-publish
+    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@6ec884d9f5d26e7360869f7a194d09f5bdf9efd3 # main
     with:
       charm-paths: '["charms/worker/k8s", "charms/worker"]'
   # Uploads to <channel>/staging, then promotes both charms only if staging holds this commit on
@@ -56,7 +56,7 @@ jobs:
     needs: [configure-channel, pack]
     permissions:
       contents: write # upload-charm creates a GitHub release for every uploaded revision
-    uses: canonical/k8s-workflows/.github/workflows/charm-publish.yaml@b03108b067deb4d1c3ce457170eeefe017040b33 # KU-7137/charm-publish
+    uses: canonical/k8s-workflows/.github/workflows/charm-publish.yaml@6ec884d9f5d26e7360869f7a194d09f5bdf9efd3 # main
     secrets:
       CHARMHUB_TOKEN: ${{ github.event_name != 'pull_request' && secrets.CHARMHUB_TOKEN || '' }}
     with:
