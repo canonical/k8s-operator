@@ -965,9 +965,14 @@ class K8sCharm(K8sCharmProtocol):
             self.cloud_integration.integrate(local_cluster, event)
             return
 
+        # Defer joining until a peer advertises cluster-name so the unit never joins unnamed.
+        remote_cluster = self.collector.cluster_name(relation, False)
+        if not remote_cluster:
+            self.collector.request(relation)
+            raise ReconcilerError("Waiting for cluster name from leader")
+
         status.add(ops.MaintenanceStatus("Joining cluster"))
         with self.collector.recover_token(relation) as token:
-            remote_cluster = self.collector.cluster_name(relation, False) if relation else ""
             self.cloud_integration.integrate(remote_cluster, event)
             self._join_with_token(token, remote_cluster)
 

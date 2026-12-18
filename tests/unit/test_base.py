@@ -63,12 +63,15 @@ def mock_reconciler_handlers(harness):
             "_announce_kubernetes_version",
         }
 
-    mocked = [mock.patch(f"charm.K8sCharm.{name}") for name in handler_names]
-    handlers = dict(zip(handler_names, (m.start() for m in mocked)))
-    handlers["_update_status"] = mock.patch.object(harness.charm.update_status, "run").start()
-    yield handlers
-    for handler in handlers.values():
-        handler.stop()
+    with contextlib.ExitStack() as stack:
+        handlers = {
+            name: stack.enter_context(mock.patch(f"charm.K8sCharm.{name}"))
+            for name in handler_names
+        }
+        handlers["_update_status"] = stack.enter_context(
+            mock.patch.object(harness.charm.update_status, "run")
+        )
+        yield handlers
 
 
 def test_config_changed_invalid(harness):
