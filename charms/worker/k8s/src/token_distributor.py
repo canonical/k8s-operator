@@ -453,8 +453,9 @@ class TokenCollector:
         elif not (cluster_name := relation.data[self.charm.unit].get(CLUSTER_JOINED)):
             # this unit is not joined
             cluster_name = self.cluster_name(relation, False)
-            relation.data[self.charm.unit][CLUSTER_JOINED] = cluster_name
-            _set_token_failure(relation, self.charm.unit, None)
+            if cluster_name:
+                relation.data[self.charm.unit][CLUSTER_JOINED] = cluster_name
+                _set_token_failure(relation, self.charm.unit, None)
         return cluster_name or ""
 
     @contextlib.contextmanager

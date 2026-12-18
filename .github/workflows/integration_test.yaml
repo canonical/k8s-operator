@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   pack:
-    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
+    uses: canonical/k8s-workflows/.github/workflows/charm-pack.yaml@6ec884d9f5d26e7360869f7a194d09f5bdf9efd3 # main
     with:
       charm-paths: '["charms/worker/k8s", "charms/worker"]'
 
@@ -27,7 +27,7 @@ jobs:
       - name: Setup Astral UV
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.17"
+          version: "0.14.0"
           python-version: "3.12"
       - name: Build the test matrix
         id: select
@@ -56,7 +56,7 @@ jobs:
 
   integration-tests:
     needs: [pack, select-tests]
-    uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@16ec408b5d4a47cee006efcc986e7dfe367a3b3e # main
+    uses: canonical/k8s-workflows/.github/workflows/charm-integration.yaml@6ec884d9f5d26e7360869f7a194d09f5bdf9efd3 # main
     with:
       matrix: ${{ needs.select-tests.outputs.matrix }}
       pytest-args: -v -s --tb=native --exitfirst --log-cli-level=INFO --juju-dump-logs=juju-logs

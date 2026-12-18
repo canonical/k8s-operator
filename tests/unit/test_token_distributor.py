@@ -239,3 +239,46 @@ def test_allocate_tokens_duplicate_name_non_cluster_or_non_500_raises(strategy, 
             token_distributor.ClusterTokenType.WORKER,
         )
     assert unit.name not in relation.data[charm.app]
+
+
+def test_cluster_name_local_does_not_clear_failure_when_remote_empty(harness):
+    """Empty remote cluster-name does not write joined or wipe a pending token failure."""
+    harness.disable_hooks()
+    collector = token_distributor.TokenCollector(harness.charm, "my-node")
+    relation_id = harness.add_relation("cluster", "remote")
+    relation = harness.charm.model.get_relation(CLUSTER_RELATION)
+    token_distributor._set_token_failure(
+        relation,
+        harness.charm.unit,
+        token_distributor.TokenFailure(revision=0, error="boom"),
+    )
+
+    assert collector.cluster_name(relation, True) == ""
+    data = harness.get_relation_data(relation_id, harness.charm.unit.name)
+    assert "joined" not in data
+    assert "token-failure" in data
+
+
+def test_join_cluster_defers_until_cluster_name_present(harness):
+    """Joiner waits for cluster-name even if the token secret is already in app databag."""
+    harness.disable_hooks()
+    harness.set_leader(False)
+    relation_id = harness.add_relation("cluster", "k8s")
+    secret_id = harness.add_model_secret("k8s", {"revision": "0", "token": "tok"})
+    if harness.charm.app.name != "k8s":
+        harness.grant_secret(secret_id, harness.charm.app.name)
+    secret_key = token_distributor.CLUSTER_SECRET_ID.format(harness.charm.unit.name)
+    harness.update_relation_data(relation_id, "k8s", {secret_key: secret_id})
+
+    with (
+        mock.patch.object(harness.charm, "get_cluster_name", return_value=""),
+        mock.patch.object(harness.charm, "_join_with_token") as mock_join,
+    ):
+        with pytest.raises(token_distributor.ReconcilerError):
+            harness.charm._join_cluster(mock.MagicMock())
+
+    mock_join.assert_not_called()
+    unit_data = harness.get_relation_data(relation_id, harness.charm.unit.name)
+    assert unit_data.get("node-name") == harness.charm.get_node_name()
+    assert "token-failure" not in unit_data
+    assert "joined" not in unit_data
