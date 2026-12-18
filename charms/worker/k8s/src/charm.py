@@ -216,6 +216,10 @@ class K8sCharm(ops.CharmBase):
                 self.cos.refresh_event,
             ],
         )
+        if self.is_worker:
+            # COSAgentProvider treats dashboard_dirs=[] as falsy and falls back to the default
+            # directory, so clear it here to avoid duplicating dashboards published by k8s.
+            self.cos_agent._dashboard_dirs = []
 
         custom_events = []
         if self.is_control_plane:
