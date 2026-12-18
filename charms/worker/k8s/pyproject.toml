@@ -13,18 +13,18 @@ dependencies = [
     "ops.interface_aws @ git+https://github.com/charmed-kubernetes/interface-aws-integration@main#subdirectory=ops",
     "ops.interface_gcp @ git+https://github.com/charmed-kubernetes/interface-gcp-integration@main#subdirectory=ops",
     "ops.interface_azure @ git+https://github.com/charmed-kubernetes/interface-azure-integration@main#subdirectory=ops",
-    "cosl",
-    "ops",
+    "cosl>=0.0.54,<1",
+    "ops>=2,<3",
     "pydantic>=1.10.25,<2",
-    "PyYAML",
-    "tomli",
-    "tomli-w",
+    "PyYAML>=6,<7",
+    "tomli>=2,<3",
+    "tomli-w>=1,<2",
     "typing_extensions",
-    "websocket-client",
+    "websocket-client>=1,<2",
     "poetry-core",
-    "lightkube",
-    "httpx",
-    "loadbalancer_interface"
+    "lightkube>=0.17,<1",
+    "httpx>=0.28,<1",
+    "loadbalancer_interface>=1,<2",
 ]
 
 [dependency-groups]
