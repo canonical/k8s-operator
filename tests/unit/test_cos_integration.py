@@ -227,3 +227,21 @@ def test_kube_proxy_job_stale_when_published_jobs_disagree(
 
     with mock.patch.object(cos, "kube_proxy_enabled", return_value=enabled):
         assert cos.kube_proxy_job_stale() is stale
+
+
+def test_worker_does_not_publish_dashboards(harness, monkeypatch):
+    """Only control-plane units publish Grafana dashboards, avoiding duplicates."""
+    charm_dir = harness.charm.charm_dir
+    monkeypatch.chdir(charm_dir)
+    relation_id = harness.add_relation(COS_RELATION, "opentelemetry-collector")
+    harness.add_relation_unit(relation_id, "opentelemetry-collector/0")
+
+    published = json.loads(
+        harness.get_relation_data(relation_id, harness.charm.unit.name)["config"]
+    )["dashboards"]
+    if harness.charm.is_worker:
+        assert published == []
+    else:
+        expected = len(list((charm_dir / "src" / "grafana_dashboards").glob("*.json")))
+        assert expected > 0
+        assert len(published) == expected
