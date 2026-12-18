@@ -10,12 +10,16 @@ import gzip
 import io
 import subprocess
 import tarfile
+import urllib.error
 from pathlib import Path
 from textwrap import dedent
 from unittest import mock
 
+import charms.contextual_status as status
+import ops
 import pytest
 import snap
+from charms.contextual_status import ReconcilerError
 
 
 @pytest.fixture
@@ -340,3 +344,26 @@ k8s   1.30.0     1234   latest/stable  canonical✓
 
     check_output.side_effect = subprocess.CalledProcessError(-1, [], None, None)
     assert snap.version(snap="k8s") == (None, False)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [TimeoutError("timed out"), urllib.error.URLError("temporary failure")],
+    ids=["timeout", "url-error"],
+)
+def test_install_snaps_transient_errors_wait(harness, exc):
+    """Transient snapd timeouts set waiting status instead of crashing the hook."""
+    with mock.patch("charm.snap_management", side_effect=exc):
+        with status.context(harness.charm.unit):
+            with pytest.raises(ReconcilerError):
+                harness.charm._install_snaps()
+    assert harness.charm.unit.status == ops.WaitingStatus("Waiting for snapd.")
+
+
+def test_install_snaps_snap_error_blocks(harness):
+    """Permanent snap errors still set blocked status."""
+    with mock.patch("charm.snap_management", side_effect=snap.snap_lib.SnapError("bad rev")):
+        with status.context(harness.charm.unit):
+            with pytest.raises(ReconcilerError):
+                harness.charm._install_snaps()
+    assert harness.charm.unit.status == ops.BlockedStatus("Failed to install snaps.")
