@@ -28,6 +28,8 @@ jobs:
     steps:
     - name: Setup Astral UV
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.14.0"
     - name: Install tox with UV
       run: uv tool install tox --with tox-uv
     - name: Setup operator environment
@@ -44,7 +46,7 @@ jobs:
       run: |
         sudo snap install juju-wait --classic
     - name: Setup cluster with terraform
-      timeout-minutes: 15
+      timeout-minutes: 25
       run: |
         tox -e deploy-terraform -- --model ${{env.TF_VAR_model}} --manifest-yaml ${{ github.workspace }}/tests/integration/terraform/default-manifest.yaml
     - name: Run CNCF conformance test
@@ -57,6 +59,6 @@ jobs:
         name: sonobuoy-e2e-${{ env.test_name }}
         path: tests/conformance/sonobuoy_e2e.tar.gz
     - name: Tmate debugging session (self-hosted)
-      if: ${{ failure() && github.event_name == 'pull_request' }}
+      if: ${{ failure() && github.event_name == 'pull_request' && !contains(fromJSON('["renovate[bot]", "cdkbot", "github-actions[bot]"]'), github.actor) }}
       uses: canonical/action-tmate@baddea442daf5926b58746bfb44e2e06afd45401 # main
       timeout-minutes: 10

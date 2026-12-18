@@ -60,4 +60,5 @@ jobs:
     with:
       matrix: ${{ needs.select-tests.outputs.matrix }}
       pytest-args: -v -s --tb=native --exitfirst --log-cli-level=INFO --juju-dump-logs=juju-logs
-      tmate-debug: true
+      uv-version: "0.14.0"
+      tmate-debug: ${{ !contains(fromJSON('["renovate[bot]", "cdkbot", "github-actions[bot]"]'), github.actor) }}
