@@ -3,12 +3,16 @@
 
 """Tests for the inspector module."""
 
+import errno
 import unittest
 from pathlib import Path
 from typing import List
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+import httpx2
 from inspector import ClusterInspector
+from lightkube import Client, SingleConfig
+from lightkube.config.models import Cluster, Context, User
 from lightkube.core.exceptions import ApiError
 from lightkube.models.core_v1 import NodeCondition
 from lightkube.resources.core_v1 import Node, Pod
@@ -47,6 +51,18 @@ class TestClusterInspector(unittest.TestCase):
         self.mock_client.list.side_effect = ApiError(response=MagicMock())
         with self.assertRaises(ClusterInspector.ClusterInspectorError):
             self.inspector.get_nodes({"role": "control-plane"})
+
+    def test_get_nodes_http_error(self):
+        """Test get_nodes wraps httpx2 errors in ClusterInspectorError."""
+        for error in (
+            httpx2.ConnectError("[Errno 111] Connection refused"),
+            httpx2.HTTPError("request failed"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                self.mock_client.list.side_effect = error
+                with self.assertRaises(ClusterInspector.ClusterInspectorError) as ctx:
+                    self.inspector.get_nodes({"role": "control-plane"})
+                self.assertIs(ctx.exception.__cause__, error)
 
     def test_verify_pods_running_failed_pods(self):
         """Test verify_pods_running when some pods are not running."""
@@ -100,3 +116,37 @@ class TestClusterInspector(unittest.TestCase):
 
         with self.assertRaises(ClusterInspector.ClusterInspectorError):
             self.inspector.verify_pods_running(["default"])
+
+    def test_verify_pods_running_http_error(self):
+        """Test verify_pods_running wraps httpx2 errors in ClusterInspectorError."""
+        for error in (
+            httpx2.ConnectError("[Errno 111] Connection refused"),
+            httpx2.HTTPError("request failed"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                self.mock_client.list.side_effect = error
+                with self.assertRaises(ClusterInspector.ClusterInspectorError) as ctx:
+                    self.inspector.verify_pods_running(["default"])
+                self.assertIs(ctx.exception.__cause__, error)
+
+    def test_lightkube_connect_error_wrapped(self):
+        """Test real lightkube connection failures wrap in ClusterInspectorError."""
+        config = SingleConfig(
+            context_name="test",
+            context=Context(cluster="test"),
+            cluster=Cluster(server="http://127.0.0.1:6443"),
+            user=User(token="dummy"),
+        )
+        client = Client(config=config, trust_env=False)
+        self.addCleanup(client.close)
+        self.inspector.client = client
+
+        refused = ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+        with patch("socket.create_connection", side_effect=refused):
+            with self.assertRaises(ClusterInspector.ClusterInspectorError) as nodes_ctx:
+                self.inspector.get_nodes()
+            self.assertIsInstance(nodes_ctx.exception.__cause__, httpx2.ConnectError)
+
+            with self.assertRaises(ClusterInspector.ClusterInspectorError) as pods_ctx:
+                self.inspector.verify_pods_running(["kube-system"])
+            self.assertIsInstance(pods_ctx.exception.__cause__, httpx2.ConnectError)
