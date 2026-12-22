@@ -5,9 +5,9 @@ amd64:
 - classic: true
   install-type: store
   name: k8s
-  revision: 6294
+  revision: 6574
 arm64:
 - classic: true
   install-type: store
   name: k8s
-  revision: 6287
+  revision: 6571
