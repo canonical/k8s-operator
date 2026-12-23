@@ -4,8 +4,8 @@
 amd64:
 - install-type: store
   name: k8s
-  revision: 6304
+  revision: 6578
 arm64:
 - install-type: store
   name: k8s
-  revision: 6285
+  revision: 6569
