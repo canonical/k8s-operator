@@ -1,0 +1,22 @@
+diff --git a/charms/worker/k8s/src/grafana_dashboards/cluster-total.json b/charms/worker/k8s/src/grafana_dashboards/cluster-total.json
+index 4d7d424..d38ef74 100644
+--- a/charms/worker/k8s/src/grafana_dashboards/cluster-total.json
++++ b/charms/worker/k8s/src/grafana_dashboards/cluster-total.json
+@@ -703,7 +703,7 @@
+                         "type": "prometheus",
+                         "uid": "${prometheusds}"
+                     },
+-                    "expr": "sum by (instance) (\n    rate(node_netstat_Tcp_RetransSegs{cluster=\"$cluster\"}[$__rate_interval]) / rate(node_netstat_Tcp_OutSegs{cluster=\"$cluster\"}[$__rate_interval])\n)\n",
++                    "expr": "sum by (instance) (\n    rate(node_netstat_Tcp_RetransSegs{juju_model=\"$cluster\"}[$__rate_interval]) / rate(node_netstat_Tcp_OutSegs{juju_model=\"$cluster\"}[$__rate_interval])\n)\n",
+                     "legendFormat": "__auto"
+                 }
+             ],
+@@ -749,7 +749,7 @@
+                         "type": "prometheus",
+                         "uid": "${prometheusds}"
+                     },
+-                    "expr": "sum by (instance) (\n    rate(node_netstat_TcpExt_TCPSynRetrans{cluster=\"$cluster\"}[$__rate_interval]) / rate(node_netstat_Tcp_RetransSegs{cluster=\"$cluster\"}[$__rate_interval])\n)\n",
++                    "expr": "sum by (instance) (\n    rate(node_netstat_TcpExt_TCPSynRetrans{juju_model=\"$cluster\"}[$__rate_interval]) / rate(node_netstat_Tcp_RetransSegs{juju_model=\"$cluster\"}[$__rate_interval])\n)\n",
+                     "legendFormat": "__auto"
+                 }
+             ],
