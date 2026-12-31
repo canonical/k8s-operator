@@ -61,15 +61,30 @@ def get_client_cas_etcd(k8s_cluster: jubilant.Juju) -> str:
     return etcd_client_cas
 
 
+def _k8s_status(k8s_cluster: jubilant.Juju) -> dict:
+    """Return the parsed output of ``k8s status --wait-ready`` on the first k8s unit.
+
+    Args:
+        k8s_cluster: Jubilant Juju instance with the cluster deployed.
+
+    Returns:
+        The parsed ``k8s status`` output.
+    """
+    unit = unit_names(k8s_cluster, "k8s")[0]
+    output = k8s_cluster.exec(
+        "k8s status --wait-ready --timeout 5m --output-format json", unit=unit
+    ).stdout
+    return json.loads(output)
+
+
 def assert_cluster_ready(k8s_cluster: jubilant.Juju) -> None:
     """Assert that the k8s cluster is ready.
 
     Args:
         k8s_cluster: Jubilant Juju instance with the cluster deployed.
     """
-    unit = unit_names(k8s_cluster, "k8s")[0]
-    status = json.loads(k8s_cluster.exec("k8s status --output-format json", unit=unit).stdout)
-    assert status["ready"], "Cluster isn't ready"
+    status = _k8s_status(k8s_cluster)
+    assert status.get("ready"), f"Cluster isn't ready: {status}"
 
 
 def get_etcd_tls_ca(k8s_cluster: jubilant.Juju) -> str:
@@ -108,9 +123,8 @@ def test_charmed_etcd_datastore(k8s_cluster: jubilant.Juju):
     address = status.get_units("charmed-etcd")[etcd_unit].public_address
     expected = f"https://{address}:{unit_port(status, 'charmed-etcd', etcd_unit)}"
 
-    unit = unit_names(k8s_cluster, "k8s")[0]
-    k8s_status = json.loads(k8s_cluster.exec("k8s status --output-format json", unit=unit).stdout)
-    assert k8s_status["ready"], "Cluster isn't ready"
+    k8s_status = _k8s_status(k8s_cluster)
+    assert k8s_status.get("ready"), f"Cluster isn't ready: {k8s_status}"
     assert k8s_status["datastore"]["type"] == "external", "Not bootstrapped against etcd"
     assert expected in k8s_status["datastore"]["servers"]
 
@@ -128,9 +142,8 @@ def test_update_etcd_cluster(k8s_cluster: jubilant.Juju):
         for name, unit in status.get_units("charmed-etcd").items()
     }
 
-    unit = unit_names(k8s_cluster, "k8s")[0]
-    k8s_status = json.loads(k8s_cluster.exec("k8s status --output-format json", unit=unit).stdout)
-    assert k8s_status["ready"], "Cluster isn't ready"
+    k8s_status = _k8s_status(k8s_cluster)
+    assert k8s_status.get("ready"), f"Cluster isn't ready: {k8s_status}"
     assert k8s_status["datastore"]["type"] == "external", "Not bootstrapped against etcd"
     assert set(k8s_status["datastore"]["servers"]) == expected_servers
 
