@@ -113,6 +113,7 @@ parts:
       for item in pyproject.toml uv.lock lib templates src; do
         cp -r "$CRAFT_PART_BUILD/k8s/$item" "$CRAFT_PART_BUILD"
       done
+      rm -rf "$CRAFT_PART_BUILD/src/grafana_dashboards"
       craftctl default
   templates:
     plugin: dump
