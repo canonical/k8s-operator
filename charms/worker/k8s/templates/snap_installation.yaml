@@ -1,13 +1,13 @@
-# Copyright 2026 Canonical Ltd.
+# Copyright 2027 Canonical Ltd.
 # See LICENSE file for licensing details.
 
 amd64:
 - classic: true
   install-type: store
   name: k8s
-  revision: 6291
+  revision: 6623
 arm64:
 - classic: true
   install-type: store
   name: k8s
-  revision: 6288
+  revision: 6631
