@@ -35,8 +35,9 @@ typically in the `__init__` method of your charm (the one which sends telemetry)
         logs_rules_dir: str = "./src/loki_alert_rules",
         recurse_rules_dirs: bool = False,
         log_slots: Optional[List[str]] = None,
+        include_log_files: Optional[List[str]] = None,
         dashboard_dirs: Optional[List[str]] = None,
-        refresh_events: Optional[List] = None,
+        refresh_events: Optional[List[BoundEvent]] = None,
         tracing_protocols: Optional[List[str]] = None,
         scrape_configs: Optional[Union[List[Dict], Callable]] = None,
     ):
@@ -63,9 +64,18 @@ typically in the `__init__` method of your charm (the one which sends telemetry)
 
 - `log_slots`: Snap slots to connect to for scraping logs in the form ["snap-name:slot", ...].
 
+- `include_log_files`: List of absolute file glob patterns to scrape, in the form
+  ["/var/log/my-app/*.log", ...]. Note that strictly-confined collector snaps will only have
+  access to files matching declared (and connected) interfaces. Files matched by these globs
+  are labelled with the principal's topology and are not scraped again by the collector's
+  generic `/var/log` scraping, so avoid broad globs such as `/var/log/**/*.log`: they would
+  take over (and re-label) every log file under `/var/log`. Non-string, empty and
+  non-absolute entries are ignored by the requirer.
+
 - `dashboard_dirs`: List of directories where the dashboards are stored in the Charmed Operator.
 
-- `refresh_events`: List of events on which to refresh relation data.
+- `refresh_events`: List of `BoundEvent`s on which to refresh relation data (defaults to
+    `[charm.on.config_changed]`). For example `[charm.on.update_status, charm.on.upgrade_charm]`.
 
 - `tracing_protocols`: List of requested tracing protocols that the charm requires to send traces.
 
@@ -110,8 +120,9 @@ class TelemetryProviderCharm(CharmBase):
             logs_rules_dir="./src/alert_rules/loki",
             recursive_rules_dir=True,
             log_slots=["my-app:slot"],
+            include_log_files=["/var/log/my-app/*.log"],
             dashboard_dirs=["./src/dashboards_1", "./src/dashboards_2"],
-            refresh_events=["update-status", "upgrade-charm"],
+            refresh_events=[self.on.update_status, self.on.upgrade_charm],
             tracing_protocols=["otlp_http", "otlp_grpc"],
             scrape_configs=[
                 {
@@ -176,7 +187,8 @@ and two optional arguments.
   `cos_agent` interface.
   The default value of this argument is "cos-agent".
 
-- `refresh_events`: List of events on which to refresh relation data.
+- `refresh_events`: List of `BoundEvent`s on which to refresh relation data (defaults to
+  `[charm.on.config_changed]`). For example `[charm.on.update_status, charm.on.upgrade_charm]`.
 
 
 ### Example 1 - Minimal instrumentation:
@@ -206,7 +218,7 @@ class GrafanaAgentMachineCharm(GrafanaAgentCharm)
         self._cos = COSAgentRequirer(
             self,
             relation_name="cos-agent-consumer",
-            refresh_events=["update-status", "upgrade-charm"],
+            refresh_events=[self.on.update_status, self.on.upgrade_charm],
         )
 ```
 """
@@ -239,7 +251,7 @@ import pydantic
 from cosl import DashboardPath40UID, JujuTopology, LZMABase64
 from cosl.rules import AlertRules, generic_alert_groups
 from ops.charm import RelationChangedEvent
-from ops.framework import EventBase, EventSource, Object, ObjectEvents
+from ops.framework import BoundEvent, EventBase, EventSource, Object, ObjectEvents
 from ops.model import ModelError, Relation
 from ops.testing import CharmType
 
@@ -256,7 +268,7 @@ if TYPE_CHECKING:
 
 LIBID = "dc15fa84cef84ce58155fb84f6c6213a"
 LIBAPI = 0
-LIBPATCH = 25
+LIBPATCH = 29
 
 PYDEPS = ["cosl >= 0.0.50", "pydantic"]
 
@@ -497,6 +509,9 @@ class CosAgentProviderUnitData(DatabagModel):  # type: ignore
     # this data does not need to be forwarded to the gagent leader
     metrics_scrape_jobs: List[Dict]
     log_slots: List[str]
+    # Entries are validated leniently (see COSAgentRequirer.include_log_files_with_topology) so that
+    # one malformed entry does not invalidate the whole databag.
+    include_log_files: Optional[List[Any]] = None
 
     # Requested tracing protocols.
     tracing_protocols: Optional[List[str]] = None
@@ -627,8 +642,9 @@ class COSAgentProvider(Object):
         logs_rules_dir: str = "./src/loki_alert_rules",
         recurse_rules_dirs: bool = False,
         log_slots: Optional[List[str]] = None,
+        include_log_files: Optional[List[str]] = None,
         dashboard_dirs: Optional[List[str]] = None,
-        refresh_events: Optional[List] = None,
+        refresh_events: Optional[List[BoundEvent]] = None,
         tracing_protocols: Optional[List[str]] = None,
         *,
         scrape_configs: Optional[Union[List[dict], Callable[[], List[Dict[str, Any]]]]] = None,
@@ -647,8 +663,15 @@ class COSAgentProvider(Object):
             recurse_rules_dirs: Whether to recurse into rule paths.
             log_slots: Snap slots to connect to for scraping logs
                 in the form ["snap-name:slot", ...].
+            include_log_files: List of absolute file glob patterns to scrape, in the form
+                ["/var/log/my-app/*.log", ...]. Note that strictly-confined collector snaps
+                will only have access to files matching declared (and connected) interfaces.
+                Matched files are not scraped again by the collector's generic `/var/log`
+                scraping, so avoid broad globs such as `/var/log/**/*.log`: they would take
+                over (and re-label) every log file under `/var/log`.
             dashboard_dirs: Directory where the dashboards are stored.
-            refresh_events: List of events on which to refresh relation data.
+            refresh_events: List of `BoundEvent`s (e.g. `[self.on.update_status]`) on which to
+                refresh relation data. Defaults to `[charm.on.config_changed]`.
             tracing_protocols: List of protocols that the charm will be using for sending traces.
             scrape_configs: List of standard scrape_configs dicts or a callable
                 that returns the list in case the configs need to be generated dynamically.
@@ -669,6 +692,7 @@ class COSAgentProvider(Object):
         self._logs_rules = logs_rules_dir
         self._recursive = recurse_rules_dirs
         self._log_slots = log_slots or []
+        self._include_log_files = include_log_files or []
         self._dashboard_dirs = dashboard_dirs
         self._refresh_events = refresh_events or [self._charm.on.config_changed]
         self._tracing_protocols = tracing_protocols
@@ -697,6 +721,7 @@ class COSAgentProvider(Object):
                         dashboards=self._dashboards,
                         metrics_scrape_jobs=self._scrape_jobs,
                         log_slots=self._log_slots,
+                        include_log_files=self._include_log_files,
                         tracing_protocols=self._tracing_protocols,
                     )
                     relation.data[self._charm.unit][data.KEY] = data.json()
@@ -787,7 +812,7 @@ class COSAgentProvider(Object):
     def _dashboards(self) -> List[str]:
         dashboards: List[str] = []
         for d in self._dashboard_dirs:
-            for path in Path(d).glob("*"):
+            for path in sorted(Path(d).glob("*")):
                 with open(path, "rt") as fp:
                     dashboard = json.load(fp)
                 rel_path = str(
@@ -961,7 +986,7 @@ class COSAgentRequirer(Object):
         *,
         relation_name: str = DEFAULT_RELATION_NAME,
         peer_relation_name: str = DEFAULT_PEER_RELATION_NAME,
-        refresh_events: Optional[List[str]] = None,
+        refresh_events: Optional[List[BoundEvent]] = None,
         is_tracing_ready: Optional[Callable] = None,
     ):
         """Create a COSAgentRequirer instance.
@@ -970,7 +995,8 @@ class COSAgentRequirer(Object):
             charm: The `CharmBase` instance that is instantiating this object.
             relation_name: The name of the relation to communicate over.
             peer_relation_name: The name of the peer relation to communicate over.
-            refresh_events: List of events on which to refresh relation data.
+            refresh_events: List of `BoundEvent`s (e.g. `[self.on.update_status]`) on which to
+                refresh relation data. Defaults to `[charm.on.config_changed]`.
             is_tracing_ready: Custom function to evaluate whether the trace receiver url should be sent.
         """
         super().__init__(charm, relation_name)
@@ -1111,7 +1137,8 @@ class COSAgentRequirer(Object):
                                 type=receiver_protocol_to_transport_protocol[protocol],
                             ),
                         )
-                        for protocol in self.requested_tracing_protocols()
+                        # Sort for a stable order across serializations: the source is a set.
+                        for protocol in sorted(self.requested_tracing_protocols())
                     ],
                 ).dump(relation.data[self._charm.unit])
 
@@ -1251,7 +1278,10 @@ class COSAgentRequirer(Object):
                 peer_data.append(data)
                 app_names.add(app_name)
 
-        return peer_data
+        # Sort for a stable order across events: peer units are iterated as a set, so
+        # consumers aggregating this data (deduping by app name) would otherwise see
+        # varying orders.
+        return sorted(peer_data, key=lambda data: data.app_name)
 
     @property
     def metrics_alerts(self) -> Dict[str, Any]:
@@ -1359,6 +1389,19 @@ class COSAgentRequirer(Object):
         return endpoints
 
     @property
+    def include_log_files_with_topology(self) -> List[Tuple[str, JujuTopology]]:
+        """Fetch log file globs and charm topology for each related principal.
+
+        Entries that are not strings, or that are empty or not absolute paths, are dropped.
+        """
+        return [
+            (log_file.strip(), topology)
+            for data, topology in self._remote_data
+            for log_file in data.include_log_files or []
+            if isinstance(log_file, str) and log_file.strip().startswith("/")
+        ]
+
+    @property
     def logs_alerts(self) -> Dict[str, Any]:
         """Fetch log alerts."""
         alert_rules = {}
@@ -1396,6 +1439,7 @@ class COSAgentRequirer(Object):
         dashboards: List[Dict[str, Any]] = []
 
         seen_apps: List[str] = []
+        no_title_counter = 0
         for data in self._gather_peer_data():
             app_name = data.app_name
             if app_name in seen_apps:
@@ -1405,7 +1449,10 @@ class COSAgentRequirer(Object):
             for encoded_dashboard in data.dashboards or ():
                 content = json.loads(LZMABase64.decompress(encoded_dashboard))
 
-                title = content.get("title", "no_title")
+                title = content.get("title") or content.get("dashboard", {}).get("title")
+                if not title:
+                    no_title_counter += 1
+                    title = f"no_title_{no_title_counter}"
 
                 dashboards.append(
                     {
@@ -1417,7 +1464,11 @@ class COSAgentRequirer(Object):
                     }
                 )
 
-        return dashboards
+        # Sort for a stable order regardless of the order in which dashboards were stored.
+        return sorted(
+            dashboards,
+            key=lambda dashboard: (dashboard["charm"], dashboard["title"]),
+        )
 
 
 def charm_tracing_config(
